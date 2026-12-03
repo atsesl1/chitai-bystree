@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { clampSpeed, focusWord, wordsFrom } from '../src/text.js';
+import { readPdfItems, readPdfPage } from '../src/pdf-text.js';
+
+test('Cyrillic, punctuation and combined Unicode characters stay intact', () => {
+  assert.deepEqual(wordsFrom('  Ско\u00adрость.\n Hello! '), ['Скорость.', 'Hello!']);
+  assert.deepEqual(focusWord('«и\u0306»'), ['«', 'и\u0306', '»']);
+  assert.deepEqual(focusWord('«чтение»'), ['«ч', 'т', 'ение»']);
+  assert.equal(clampSpeed(undefined), 250);
+  assert.equal(clampSpeed(825), 800);
+  assert.equal(clampSpeed(82), 100);
+});
+
+const span = (str, x, y, width = 150) => ({ str, transform: [12, 0, 0, 12, x, y], height: 12, width });
+
+test('PDF page text can span chunks in WebKit streams without async iteration', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue({ items: [span('Первая', 45, 760)] });
+      controller.enqueue({ items: [span('строка', 250, 760)] });
+      controller.close();
+    },
+  });
+  Object.defineProperty(stream, Symbol.asyncIterator, { value: undefined });
+  const page = { streamTextContent: () => stream, view: [0, 0, 600, 800] };
+  assert.equal(await readPdfPage(page), 'Первая строка');
+  assert.equal(stream.locked, false);
+});
+
+test('a regular two-column page reads down each column', () => {
+  const items = [
+    span('A heading that crosses the gutter', 45, 760, 340),
+    span('Left 1', 45, 710), span('Right 1', 325, 710),
+    span('Right 3', 325, 682), span('Left 2', 45, 696),
+    span('Right 2', 325, 696), span('Left 3', 45, 682),
+  ];
+  assert.equal(readPdfItems(items, 600), 'A heading that crosses the gutter\nLeft 1\nLeft 2\nLeft 3\nRight 1\nRight 2\nRight 3');
+});
+
+test('nearby text fragments and single-column pages preserve word boundaries', () => {
+  const items = [span('скор', 45, 760, 18), span('ость', 63, 760, 19), span('чтения', 87, 760, 28), span('English', 45, 745)];
+  assert.equal(readPdfItems(items, 600), 'скорость чтения\nEnglish');
+  assert.equal(readPdfItems([{ str: ' ' }], 600), '');
+});

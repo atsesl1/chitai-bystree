@@ -1,0 +1,61 @@
+import { newPlan } from './reading-plan.js';
+
+export async function pdfId(buffer) {
+  // Hash before PDF.js transfers the buffer to its worker.
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const offset = value => Number.isSafeInteger(value) && value >= 0;
+const pageNumber = (n, count) => Number.isInteger(n) && n >= 1 && n <= count;
+
+function validRanges(map, count) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+  return Object.entries(map).every(([key, ranges]) =>
+    String(Number(key)) === key && pageNumber(Number(key), count) && Array.isArray(ranges) && ranges.length &&
+    ranges.every((pair, i) => Array.isArray(pair) && pair.length === 2 && offset(pair[0]) && offset(pair[1]) &&
+      pair[0] < pair[1] && (!i || ranges[i - 1][1] <= pair[0])));
+}
+
+function validPlan(plan, count) {
+  return plan && ['book', 'fragments'].includes(plan.mode) && pageNumber(plan.startPage, count) &&
+    offset(plan.startOffset) && ['keep', 'sources', 'all'].includes(plan.brackets) &&
+    typeof plan.captions === 'boolean' && validRanges(plan.include, count) && validRanges(plan.omit, count) &&
+    (plan.mode !== 'fragments' || Object.keys(plan.include).length > 0);
+}
+
+export function openBookmark(id, count, storage, onWriteError) {
+  const key = 'chitai:bookmark:v1:' + id;
+  let plan = newPlan();
+  let position = null;
+  let writeWarningShown = false;
+  const raw = storage.getItem(key);
+  if (raw) {
+    let record;
+    try { record = JSON.parse(raw); } catch { /* A damaged entry affects only this book. */ }
+    if (validPlan(record?.plan, count)) {
+      plan = record.plan;
+      const p = record.position;
+      if (p && pageNumber(p.page, count) && offset(p.word) && typeof p.finished === 'boolean') position = p;
+    }
+  }
+  // Keep the plan and its word coordinates atomic, including across multiple windows.
+  let planJSON = JSON.stringify(plan);
+  function write(next) {
+    try {
+      storage.setItem(key, '{"plan":' + planJSON + ',"position":' + JSON.stringify(next) + '}');
+      writeWarningShown = false;
+    } catch {
+      if (!writeWarningShown) onWriteError();
+      writeWarningShown = true;
+    }
+  }
+  return {
+    plan, position,
+    setPlan(next) {
+      planJSON = JSON.stringify(next);
+      write(null);
+    },
+    savePosition(next) { write(next); },
+  };
+}

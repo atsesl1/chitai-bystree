@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.sites-checkout/
+.DS_Store
+offline-dist/

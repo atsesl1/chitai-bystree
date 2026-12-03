@@ -1,0 +1,21 @@
+{
+  "name": "chitai-bystree",
+  "version": "1.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:offline": "node native/build.mjs",
+    "build:iphone": "node native/lan/build.mjs",
+    "build:public": "node native/lan/build.mjs --public",
+    "test": "node --test",
+    "dev": "node serve.mjs"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "pdfjs-dist": "6.4.299"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f2eb">
+  <meta name="description" content="Читайте PDF и статьи по одному слову в выбранном темпе.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch.png">
+  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./player.css">
+  <script type="module" src="./src/app.js"></script>
+  <title>Читай быстрее</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Читай быстрее</span>
+      <button id="setup-open" class="setup-button" type="button">
+        <span class="phone-icon" aria-hidden="true"></span>Настройка iPhone
+      </button>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Читалка</h1>
+      <p>Откройте PDF или вставьте текст и выберите свой темп.</p>
+      <span id="offline-status" hidden></span>
+    </div>
+    <section class="recent-books" aria-labelledby="recent-heading">
+      <div class="recent-heading">
+        <h2 id="recent-heading">Последние книги</h2>
+        <button type="button" id="recent-more" aria-controls="recent-list" hidden></button>
+      </div>
+      <p id="recent-empty" hidden>Откройте PDF один раз, чтобы он появился здесь для чтения офлайн.</p>
+      <ul id="recent-list"></ul>
+      <p id="recent-status" role="status"></p>
+    </section>
+    <div class="workspace">
+      <section class="source-panel" aria-labelledby="source-heading">
+        <h2 id="source-heading">Что почитаем?</h2>
+        <div id="drop-zone" class="drop-zone">
+          <div class="file-icon" aria-hidden="true">PDF</div>
+          <button id="file-button" class="file-button" type="button">Открыть PDF</button>
+          <input id="pdf-file" type="file" accept=".pdf,application/pdf" hidden>
+          <p class="file-hint"><span>Выберите файл</span><span class="drop-hint"> или перетащите сюда</span>.</p>
+        </div>
+        <form id="paste-form">
+          <label for="pasted-text">Или вставьте текст</label>
+          <textarea id="pasted-text" rows="3" aria-describedby="import-status" required placeholder="Текст статьи или фрагмент"></textarea>
+          <button class="paste-button" type="submit">Загрузить текст</button>
+        </form>
+        <p id="import-status" role="status"></p>
+        <button id="demo-button" class="text-button" type="button">Попробовать на примере</button>
+      </section>
+      <section id="player" aria-label="Плеер для чтения" tabindex="-1"></section>
+    </div>
+    <footer class="page-footer">
+      <span>PDF и текст обрабатываются на устройстве.</span>
+      <span class="keyboard-hints"><kbd>Пробел</kbd> читать / пауза <kbd>←</kbd> назад</span>
+    </footer>
+  </main>
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-detail">
+    <h2 id="remove-title">Убрать книгу?</h2>
+    <p id="remove-detail">Будет удалена копия на этом устройстве. Исходный PDF и закладка сохранятся.</p>
+    <form method="dialog" class="plan-actions">
+      <button class="paste-button" autofocus>Отмена</button>
+      <button type="button" id="remove-confirm" class="file-button">Убрать копию</button>
+    </form>
+  </dialog>
+  <dialog id="plan-dialog" aria-labelledby="plan-title">
+    <div class="setup-head">
+      <h2 id="plan-title">Что читать в PDF</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть без применения">×</button></form>
+    </div>
+    <label class="plan-field">Читать
+      <select id="plan-mode">
+        <option value="book">Книгу с выбранного места</option>
+        <option value="fragments">Только выделенные фрагменты</option>
+      </select>
+    </label>
+    <div class="plan-page-nav">
+      <label>Страница <input id="plan-page" type="number" min="1" inputmode="numeric"></label>
+      <span id="plan-count"></span>
+      <button type="button" id="plan-prev" class="paste-button" aria-label="Предыдущая страница PDF">Назад</button>
+      <button type="button" id="plan-next" class="paste-button" aria-label="Следующая страница PDF">Далее</button>
+    </div>
+    <label for="plan-text" id="plan-hint">Выделите нужный отрывок в тексте страницы.</label>
+    <textarea id="plan-text" rows="6" readonly></textarea>
+    <div class="plan-actions">
+      <button type="button" class="paste-button" id="plan-intro">Начать после «Введения»</button>
+      <button type="button" class="paste-button" id="plan-start">Начать отсюда</button>
+      <button type="button" class="paste-button" id="plan-add" hidden>Добавить выделенное</button>
+      <button type="button" class="paste-button" id="plan-omit">Пропустить выделенное</button>
+    </div>
+    <p class="plan-note" id="plan-note" role="status"></p>
+    <div class="plan-filters">
+      <label class="plan-field">Текст в круглых скобках
+        <select id="plan-brackets">
+          <option value="keep">Читать полностью</option>
+          <option value="sources">Пропускать ссылки</option>
+          <option value="all">Пропускать всё в скобках</option>
+        </select>
+      </label>
+      <label class="plan-check"><input id="plan-captions" type="checkbox"> Пропускать подписи к рисункам</label>
+    </div>
+    <details id="plan-preview">
+      <summary>Что попадёт в плеер на этой странице</summary>
+      <p id="plan-result"></p>
+    </details>
+    <div class="plan-footer">
+      <button type="button" id="plan-apply" class="file-button">Применить</button>
+      <button type="button" id="plan-undo" class="text-button">Отменить правку</button>
+      <button type="button" id="plan-reset" class="text-button">Сбросить всё</button>
+    </div>
+  </dialog>
+  <dialog id="setup-dialog" aria-labelledby="setup-title">
+    <div class="setup-head">
+      <h2 id="setup-title">Читалка на iPhone</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть настройку" value="cancel">×</button></form>
+    </div>
+    <h3>PDF с экрана «Домой»</h3>
+    <p>Откройте эту страницу в Safari. Нажмите «Поделиться» → «На экран “Домой”», включите «Открывать как веб-приложение» и нажмите «Добавить».</p>
+    <p>Запустите читалку с иконки и дождитесь надписи «Можно читать офлайн». Теперь PDF, сохранённые на телефоне, можно открывать даже без интернета.</p>
+    <h3>Статьи из меню Safari</h3>
+    <ol>
+      <li>Скопируйте скрипт кнопкой ниже.</li>
+      <li>В приложении «Команды» создайте команду «Читать быстрее». В её настройках включите показ в меню «Поделиться» и оставьте вход «Веб-страницы Safari».</li>
+      <li>Добавьте действие «Запустить JavaScript на веб-странице», выберите вход команды и замените пример скопированным скриптом.</li>
+      <li>На странице статьи в Safari нажмите «Поделиться» → «Читать быстрее». Если iPhone запросит разрешение на запуск скриптов, разрешите запуск в настройках «Команд».</li>
+    </ol>
+    <div class="setup-actions">
+      <button type="button" id="copy-shortcut" class="file-button">Скопировать скрипт</button>
+      <a href="./safari-shortcut.txt" download>Скачать скрипт</a>
+    </div>
+    <p id="copy-status" role="status"></p>
+  </dialog>
+</body>
+</html>

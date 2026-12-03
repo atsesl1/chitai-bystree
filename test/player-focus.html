@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Проверка режима чтения</title>
+<link rel="stylesheet" href="../web/player.css">
+<section id="player"></section>
+<output></output>
+<script type="module">
+  import { createPlayer } from '../src/player.js';
+  const root = document.querySelector('#player');
+  const player = createPlayer(root, { speed: 800 });
+  const modal = root.querySelector('.reading-focus');
+  const tap = modal.querySelector('.focus-pause');
+  const settings = modal.querySelector('.focus-settings');
+  const word = root.querySelector('.word');
+  const play = root.querySelector('.play-button');
+  const check = (value, message) => { if (!value) throw Error(message); };
+  function checkGuide() {
+    const letter = word.querySelector('.word-focus').getBoundingClientRect();
+    const upper = parseFloat(getComputedStyle(modal, '::before').height);
+    const lower = parseFloat(getComputedStyle(modal, '::after').height);
+    check(Math.abs(letter.x + letter.width / 2 - innerWidth / 2) < 1, 'Буква сместилась с центра');
+    check(upper > 0 && upper < letter.top && lower > 0 && innerHeight - lower > letter.bottom,
+      'Направляющая отсутствует или проходит поверх слова');
+  }
+  const until = async predicate => {
+    for (let n = 0; n < 150; n++) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw Error('Ожидание истекло');
+  };
+  try {
+    let deliverPage;
+    await player.setSource({
+      count: 2, pdf: true, title: 'Две страницы',
+      getPage: n => n === 1 ? 'Начало' : new Promise(resolve => { deliverPage = resolve; }),
+    });
+    play.click();
+    await until(() => deliverPage);
+    check(modal.open && modal.contains(word), 'Плеер закрылся при перелистывании');
+    checkGuide();
+    check(settings.hidden, 'Настройки видны во время чтения');
+    tap.click();
+    const firstTurn = deliverPage;
+    deliverPage = null;
+    firstTurn('Устаревшая страница');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    check(modal.open && modal.contains(word) && word.textContent === 'Начало', 'Пауза пропустила показанное слово');
+    checkGuide();
+    check(!settings.hidden && tap.getAttribute('aria-label') === 'Продолжить чтение', 'Нет действий на паузе');
+    tap.click();
+    check(settings.hidden && word.textContent === 'Начало', 'Продолжение пропустило слово');
+    await until(() => deliverPage);
+    deliverPage('Следом конец');
+    await until(() => word.textContent === 'Следом');
+    check(modal.open && modal.contains(word), 'Новая страница вне режима чтения');
+    checkGuide();
+    await until(() => !modal.open);
+    check(word.textContent === 'конец' && play.textContent === 'Сначала', 'Завершение чтения');
+    play.click();
+    await until(() => modal.open);
+    tap.click();
+    settings.click();
+    check(!modal.open && word.textContent === 'Начало', 'Выход к настройкам изменил позицию');
+    check(document.activeElement === play, 'Клавиатурный фокус потерян');
+    await player.setSource({ count: 2, title: 'Ошибка страницы', getPage: async n => {
+      if (n === 2) throw Error('Unreadable page');
+      return 'Старт';
+    } });
+    play.click();
+    await until(() => !modal.open);
+    check(root.querySelector('.player-status').textContent.includes('Не удалось'), 'Ошибка скрыта');
+
+    const tokens = Array.from({ length: 25 }, (_, i) => 'слово' + (i + 1));
+    const book = { count: 1, title: 'Закладка', pdf: true, getPage: async () => tokens.join(' ') };
+    const context = root.querySelector('.bookmark-context');
+    for (const index of [0, 12, 24]) {
+      await player.setSource(book, { page: 1, word: index, finished: false });
+      check(context.open && !context.hidden && !modal.open, 'Закладка должна ожидать явного продолжения');
+      check(context.querySelectorAll('mark').length === 1 && context.querySelector('mark').textContent === tokens[index],
+        'В закладке выделено неверное слово');
+      const excerptWords = context.querySelector('p').textContent.split(' ').filter(token => token !== '…');
+      check(excerptWords.join(' ') === tokens.slice(Math.max(0, index - 8), index + 9).join(' '),
+        'Неверные границы отрывка вокруг закладки');
+      check(play.textContent === 'Продолжить', 'У закладки нет действия «Продолжить»');
+      play.click();
+      check(modal.open && word.textContent === tokens[index], 'Продолжение пропустило слово закладки');
+      tap.click();
+      settings.click();
+    }
+    await player.setSource(book, { page: 1, word: 24, finished: true });
+    check(context.hidden && play.textContent === 'Сначала', 'Завершённая книга показала закладку');
+    await player.setSource({ title: 'Вставленный текст', count: 1, getPage: async () => 'Новый текст' });
+    check(context.hidden && play.textContent === 'Читать', 'Вставленный текст унаследовал закладку');
+    document.querySelector('output').value = 'PASS';
+  } catch (error) {
+    document.querySelector('output').value = String(error);
+    throw error;
+  }
+</script>
+</html>
