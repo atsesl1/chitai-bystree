@@ -1,79 +1,192 @@
-import { introEnd, mergeRanges, newPlan, plannedSource, preparedText } from './reading-plan.js';
+import { element } from './dom.js';
+import { remainingTime } from './player.js';
+import { introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
+import { wordsFrom } from './text.js';
 
-export function createPreparation(apply) {
+// PDF lines often wrap in mid-sentence. Keep the original offsets for precise edits.
+export function paragraphRanges(text) {
+  const ranges = [];
+  let previous = '';
+  for (const { index, 0: line } of text.matchAll(/[^\n]+/gu)) {
+    const last = ranges.at(-1);
+    const heading = /^(?:введение|introduction|\d+|рис\.\s*\d.*)$/iu.test(line);
+    if (!last || index > last[1] + 1 || heading || /^\d+$/.test(previous) ||
+      (/^[«“\p{Lu}\d]/u.test(line) && (/[.!?…»]$/u.test(previous) || previous.length < 36))) {
+      ranges.push([index, index + line.length]);
+    } else last[1] = index + line.length;
+    previous = line;
+  }
+  return ranges;
+}
+
+export function changeRange(map, page, [start, end], add) {
+  const current = map[page] ?? [];
+  const ranges = add ? mergeRanges([...current, [start, end]]) : current.flatMap(([a, b]) =>
+    [[a, Math.min(start, b)], [Math.max(a, end), b]].filter(([from, to]) => from < to));
+  if (ranges.length) map[page] = ranges;
+  else delete map[page];
+}
+
+export function createPreparation(apply, speed = () => 250) {
   const get = key => document.getElementById('plan-' + key);
   const dialog = get('dialog');
   const text = get('text');
+  const paragraphs = get('paragraphs');
+  const message = get('message');
   let pdf;
   let saved = newPlan();
   let draft;
   let page;
   let layout;
   let request = 0;
+  let search;
+  let estimate;
   let selection = [0, 0];
+  let blocks = [];
   let history = [];
+  let restart = false;
+  let view;
 
   function readingSource() {
-    return JSON.stringify(saved) === JSON.stringify(newPlan()) ? pdf : plannedSource(pdf, saved);
+    return pdf ? plannedSource(pdf, saved) : null;
+  }
+
+  function buildParagraphs() {
+    blocks = paragraphRanges(layout.text);
+    paragraphs.replaceChildren(...blocks.map(range => {
+      const row = element('label');
+      const check = element('input', '', '', { type: 'checkbox' });
+      row.append(check, element('span'));
+      check.onchange = () => edit(() => {
+        const fragments = draft.mode === 'fragments';
+        changeRange(fragments ? draft.include : draft.omit, page, range, fragments === check.checked);
+      });
+      return row;
+    }));
+  }
+
+  function markParagraphs() {
+    const fragments = draft.mode === 'fragments';
+    const visible = preparedRanges(layout, page, draft);
+    const allowed = preparedRanges(layout, page, {
+      ...draft, mode: 'book', omit: {},
+      ...(fragments ? { startPage: 1, startOffset: 0 } : {}),
+    });
+    blocks.forEach(([start, end], i) => {
+      const [check, body] = paragraphs.children[i].children;
+      const overlaps = ([from, to]) => from < end && to > start;
+      const kept = visible.filter(overlaps);
+      check.disabled = !allowed.some(overlaps);
+      check.checked = Boolean(kept.length);
+      check.indeterminate = check.checked && !(kept.length === 1 && kept[0][0] <= start && kept[0][1] >= end);
+      body.replaceChildren();
+      let cursor = start;
+      for (const [from, to] of kept) {
+        if (from > cursor) body.append(element('del', '', layout.text.slice(cursor, from)));
+        cursor = Math.min(end, to);
+        body.append(layout.text.slice(Math.max(start, from), cursor));
+      }
+      if (cursor < end) body.append(element('del', '', layout.text.slice(cursor, end)));
+    });
+  }
+
+  async function estimateSelection(selected) {
+    const source = plannedSource(pdf, structuredClone(draft));
+    estimate = source;
+    get('note').textContent = 'Считаем время чтения…';
+    get('apply').disabled = true;
+    try {
+      const { total } = await source.getWords(source.firstPage);
+      if (estimate !== source) return;
+      get('note').textContent = total
+        ? `Фрагментов — ${selected} · Всего ≈ ${remainingTime(total, speed())}`
+        : 'В подборке нет слов. Измените выделение или фильтры.';
+      get('apply').disabled = !total;
+    } catch {
+      if (estimate === source) get('note').textContent = 'Не удалось прочитать подборку. Проверьте выбранные страницы.';
+    }
   }
 
   function render() {
+    estimate = null;
     const fragments = draft.mode === 'fragments';
     const hasSelection = layout && selection[1] > selection[0];
     get('mode').value = draft.mode;
     get('brackets').value = draft.brackets;
     get('captions').checked = draft.captions;
-    get('intro').hidden = fragments || !layout || introEnd(layout.text) < 0;
+    get('headers').checked = !!draft.headers;
+    get('intro').hidden = fragments;
+    get('intro').disabled = !layout;
     get('start').hidden = fragments;
     get('add').hidden = !fragments;
     get('omit').hidden = fragments;
     for (const action of ['start', 'add', 'omit']) get(action).disabled = !hasSelection;
     get('prev').disabled = page <= 1;
     get('next').disabled = page >= pdf.count;
-    get('undo').hidden = !history.length;
-    get('reset').hidden = JSON.stringify(draft) === JSON.stringify(newPlan());
+    get('undo').disabled = !history.length;
+    get('reset').disabled = JSON.stringify(draft) === JSON.stringify(newPlan());
     const selected = Object.values(draft.include).reduce((n, ranges) => n + ranges.length, 0);
     get('apply').disabled = !layout || (fragments && !selected);
-    get('hint').textContent = fragments
-      ? 'Выделите отрывок и добавьте его. Можно выбрать несколько страниц.'
-      : 'Выделите слово для начала чтения или отрывок для пропуска.';
-    if (layout) {
-      get('result').textContent = preparedText(layout, page, draft) || 'На этой странице ничего не выбрано для чтения.';
-      const omitted = Object.values(draft.omit).reduce((n, ranges) => n + ranges.length, 0);
-      const firstWords = page === draft.startPage && draft.startOffset
-        ? layout.text.slice(draft.startOffset).trim().split(/\s+/u).slice(0, 4).join(' ') : '';
-      const start = firstWords ? ' с «' + firstWords + '…»' : '';
-      get('note').textContent = fragments ? 'Добавлено фрагментов: ' + selected :
-        'Начало на стр. ' + draft.startPage + start + '.' + (omitted ? ' Пропусков вручную: ' + omitted + '.' : '');
+    for (const mode of ['blocks', 'exact', 'preview']) get(mode).setAttribute('aria-pressed', String(mode === view));
+    paragraphs.hidden = view !== 'blocks';
+    get('selection').hidden = view !== 'exact' || !layout?.text;
+    get('result').hidden = view !== 'preview' || !layout?.text;
+    get('hint').textContent = !layout ? '' : !layout.text ? 'На этой странице нет текста. Выберите другую страницу.' :
+      view === 'preview' ? 'Текст страницы с учётом выбранных фрагментов и фильтров.' :
+      view === 'exact' ? fragments ? 'Выделите отрывок и добавьте его.' : 'Выделите первое слово или отрывок для пропуска.' :
+      fragments ? 'Отметьте абзацы для чтения на одной или нескольких страницах.' :
+      'Нажмите на абзац, чтобы пропустить его или вернуть.';
+    if (!layout) return;
+    if (view === 'blocks') markParagraphs();
+    const result = preparedText(layout, page, draft);
+    get('result').textContent = result || 'На этой странице ничего не выбрано для чтения.';
+    if (fragments) {
+      if (selected) void estimateSelection(selected);
+      else get('note').textContent = 'Выберите хотя бы один фрагмент.';
+    } else {
+      const start = `Начало на стр. ${draft.startPage}`;
+      const duration = remainingTime(wordsFrom(result).length, speed());
+      get('note').textContent = result ? `${start} · Стр. ${page} ≈ ${duration}` : start;
     }
   }
 
+  function stopSearch() {
+    search = null;
+    get('intro').textContent = 'Начать после введения';
+    message.textContent = '';
+  }
+
   async function showPage(number) {
+    stopSearch();
     const current = ++request;
     page = Math.min(pdf.count, Math.max(1, Math.trunc(number) || page || 1));
     get('page').value = page;
     layout = null;
     selection = [0, 0];
+    paragraphs.replaceChildren();
     text.value = '';
+    get('scroll').scrollTop = 0;
     get('note').textContent = 'Читаем страницу…';
     get('result').textContent = '';
     render();
     try {
-      const loaded = await pdf.getLayout(page);
+      const loaded = await pdf.getLayout(page, true);
       if (current !== request) return;
       layout = loaded;
       text.value = layout.text;
       text.scrollTop = 0;
-      text.placeholder = layout.text ? '' : 'На этой странице нет текстового слоя.';
+      buildParagraphs();
       render();
     } catch {
       if (current === request) get('note').textContent = 'Не удалось открыть страницу. Выберите другую или откройте PDF заново.';
     }
   }
 
-  function edit(change) {
-    history.push(structuredClone(draft));
+  function edit(change, fromStart = false) {
+    stopSearch();
+    history.push({ plan: structuredClone(draft), restart });
     change();
+    restart ||= fromStart;
     render();
   }
 
@@ -87,35 +200,79 @@ export function createPreparation(apply) {
   document.addEventListener('selectionchange', rememberSelection);
   for (const [id, key] of [['add', 'include'], ['omit', 'omit']]) {
     get(id).addEventListener('click', () => edit(() => {
-      draft[key][page] = mergeRanges([...(draft[key][page] ?? []), selection]);
+      changeRange(draft[key], page, selection, true);
     }));
   }
-  for (const id of ['start', 'intro']) {
-    get(id).addEventListener('click', () => edit(() => {
-      draft.startPage = page;
-      draft.startOffset = id === 'intro' ? introEnd(layout.text) : selection[0];
-    }));
+  for (const mode of ['blocks', 'exact', 'preview']) {
+    get(mode).onclick = () => { view = mode; render(); };
   }
+  get('filters').onclick = () => {
+    get('options').hidden = !get('options').hidden;
+    get('filters').setAttribute('aria-expanded', String(!get('options').hidden));
+  };
+  get('start').onclick = () => edit(() => {
+    draft.startPage = page;
+    draft.startOffset = selection[0];
+  }, true);
+  get('intro').onclick = async () => {
+    if (search) return stopSearch();
+    const current = search = Symbol();
+    get('intro').textContent = 'Остановить поиск';
+    try {
+      for (let n = 1; n <= pdf.count; n++) {
+        message.textContent = `Ищем введение на стр. ${n} из ${pdf.count}…`;
+        const { text } = await pdf.getLayout(n);
+        if (current !== search || !dialog.open) return;
+        const offset = introEnd(text);
+        if (offset < 0) continue;
+        edit(() => { draft.startPage = n; draft.startOffset = offset; }, true);
+        view = 'blocks';
+        await showPage(n);
+        if (layout && page === n && draft.startPage === n) {
+          const first = paragraphs.querySelector('input:checked');
+          first?.scrollIntoView({ block: 'center' });
+        }
+        return;
+      }
+      stopSearch();
+      message.textContent = 'Заголовок «Введение» не найден. Укажите начало во вкладке «Выделение».';
+    } catch {
+      if (current !== search) return;
+      stopSearch();
+      message.textContent = 'Поиск прервался. Укажите начало во вкладке «Выделение».';
+    }
+  };
   get('mode').onchange = event => edit(() => { draft.mode = event.target.value; });
   get('brackets').onchange = event => edit(() => { draft.brackets = event.target.value; });
-  get('captions').onchange = event => edit(() => { draft.captions = event.target.checked; });
+  for (const key of ['captions', 'headers']) {
+    get(key).onchange = event => edit(() => { draft[key] = event.target.checked; });
+  }
   get('prev').onclick = () => showPage(page - 1);
   get('next').onclick = () => showPage(page + 1);
   get('page').onchange = event => showPage(Number(event.target.value));
   get('page').onkeydown = event => { if (event.key === 'Enter') event.target.blur(); };
-  get('undo').onclick = () => { draft = history.pop(); render(); };
-  get('reset').onclick = () => edit(() => { draft = newPlan(); });
+  get('undo').onclick = () => {
+    stopSearch();
+    ({ plan: draft, restart } = history.pop());
+    render();
+  };
+  get('reset').onclick = () => edit(() => { draft = newPlan(); }, true);
   get('apply').onclick = () => {
     dialog.close();
-    if (JSON.stringify(saved) === JSON.stringify(draft)) return;
+    if (!restart && JSON.stringify(saved) === JSON.stringify(draft)) return;
+    restart ||= saved.mode !== draft.mode;
     saved = draft;
-    apply(readingSource(), saved);
+    apply(readingSource(), saved, restart);
   };
-  dialog.addEventListener('close', () => { if (!dialog.open) request++; });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) { request++; estimate = null; stopSearch(); }
+  });
 
   return {
     setPdf(source, plan = newPlan()) {
       request++;
+      estimate = null;
+      stopSearch();
       if (dialog.open) dialog.close();
       pdf = source;
       saved = plan;
@@ -123,6 +280,7 @@ export function createPreparation(apply) {
       history = [];
       layout = null;
       text.value = '';
+      paragraphs.replaceChildren();
       get('result').textContent = '';
       return readingSource();
     },
@@ -130,9 +288,12 @@ export function createPreparation(apply) {
       if (!pdf) return;
       draft = structuredClone(saved);
       history = [];
+      restart = false;
+      view = 'blocks';
       get('count').textContent = '/ ' + pdf.count;
       get('page').max = pdf.count;
-      get('preview').open = false;
+      get('options').hidden = true;
+      get('filters').setAttribute('aria-expanded', 'false');
       dialog.showModal();
       void showPage(currentPage);
     },

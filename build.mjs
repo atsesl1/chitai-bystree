@@ -7,7 +7,7 @@ await cp('web', 'dist', { recursive: true });
 await mkdir('dist/src', { recursive: true });
 await mkdir('dist/vendor', { recursive: true });
 
-const appModules = ['app.js', 'player.js', 'dom.js', 'text.js', 'pdf.js', 'pdf-text.js', 'pdf-backend.js', 'reading-plan.js', 'prepare.js', 'bookmark.js', 'library.js', 'recent.js'];
+const appModules = (await readdir('src')).filter(file => file.endsWith('.js') && !['safari.js', 'sw.js'].includes(file));
 await Promise.all(appModules.map(file => copyFile(`src/${file}`, `dist/src/${file}`)));
 
 const pdf = 'node_modules/pdfjs-dist';

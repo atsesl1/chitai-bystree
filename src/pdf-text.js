@@ -1,4 +1,4 @@
-export async function readPdfPage(page, captions) {
+export async function readPdfPage(page, captions, info) {
   // WKWebView supports stream readers even when streams lack an async iterator.
   const reader = page.streamTextContent().getReader();
   const items = [];
@@ -11,10 +11,10 @@ export async function readPdfPage(page, captions) {
   } finally {
     reader.releaseLock();
   }
-  return readPdfItems(items, page.view[2], captions);
+  return readPdfItems(items, page.view[2], captions, info);
 }
 
-export function readPdfItems(items, pageWidth, captions) {
+export function readPdfItems(items, pageWidth, captions, info) {
   const spans = items.filter(item => item.str?.trim());
   if (spans.some(item => Math.abs(item.transform[1]) > Math.abs(item.transform[0]))) {
     return spans.map(item => item.str.trim()).join(' ');
@@ -52,7 +52,7 @@ export function readPdfItems(items, pageWidth, captions) {
   }
 
   // shortcut: this handles two regular columns, use layout-aware extraction for irregular documents.
-  if (pairedRows < 3 || pairedRows < rows.length / 5) return joinLines(rows, captions);
+  if (pairedRows < 3 || pairedRows < rows.length / 5) return joinLines(rows, captions, info);
   const lines = [];
   let left = [];
   let right = [];
@@ -69,7 +69,7 @@ export function readPdfItems(items, pageWidth, captions) {
   return joinLines([...lines, ...left, ...right], captions);
 }
 
-function joinLines(rows, captions) {
+function joinLines(rows, captions, info) {
   let text = '';
   const lines = rows.map(({ y, spans }) => {
     if (text) text += '\n';
@@ -78,6 +78,7 @@ function joinLines(rows, captions) {
     text += value;
     return { y, height: spans[0].height, start, end: text.length, value };
   });
+  if (info) info.title = pageTitle(lines);
   if (!captions) return text;
   const heights = lines.map(line => line.height).sort((a, b) => a - b);
   const bodyHeight = heights[Math.floor(heights.length / 2)];
@@ -96,6 +97,46 @@ function joinLines(rows, captions) {
     captions.push([start, lines[i].end]);
   }
   return text;
+}
+
+function pageTitle(lines) {
+  const first = lines.slice(0, 15);
+  const doi = first.findIndex(line => /^doi\b/iu.test(line.value));
+  const max = Math.max(...first.map(line => line.height));
+  const heights = lines.map(line => line.height).sort((a, b) => a - b);
+  const start = doi >= 0 ? doi + 1 : first.findIndex(line => line.height === max);
+  const caps = /^[\p{Lu}\d\s«».,:–—-]+$/u;
+  if (start < 0 || !first[start]) return '';
+  const uppercase = caps.test(first[start].value);
+  if (!uppercase && max < heights[Math.floor(heights.length / 4)] * 1.18) return '';
+  const parts = [];
+  for (const line of first.slice(start, start + 6)) {
+    if (Math.abs(line.height - first[start].height) > 0.6 || (uppercase && !caps.test(line.value))) break;
+    parts.push(line.value);
+  }
+  const title = parts.join(' ');
+  if (!/\p{L}{4}/u.test(title) || title.length < 10 || title.length > 230) return '';
+  return uppercase ? title[0] + title.slice(1).toLowerCase() : title;
+}
+
+// Exclude only matching margins. A bare year or a number within the text isn't a page label.
+export function marginRanges(text, neighbours) {
+  const lines = text.split('\n');
+  if (lines.length < 3) return [];
+  const ranges = [];
+  const last = lines.at(-1);
+  const nearby = neighbours.map(({ delta, text }) => ({ delta, rows: text.split('\n') }));
+  if (/^\d{1,4}$/.test(last) && nearby.some(({ delta, rows }) =>
+    rows.at(-1) === String(Number(last) + delta))) ranges.push([text.length - last.length, text.length]);
+  let end = 0;
+  for (let i = 0; i < Math.min(3, lines.length - 2); i++) {
+    if (!lines[i] || lines[i].length > 100) break;
+    const matches = nearby.filter(({ rows }) => rows[i] === lines[i]);
+    if (matches.length < 2) break;
+    end += lines[i].length + 1;
+  }
+  if (end) ranges.unshift([0, end]);
+  return ranges;
 }
 
 function joinRow(spans) {

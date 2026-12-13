@@ -1,4 +1,7 @@
 const status = document.getElementById('offline-status');
+status.setAttribute('role', 'status');
+status.textContent = 'Подготавливаем офлайн-режим…';
+status.hidden = false;
 
 function showFailure() {
   status.textContent = status.dataset.failure ?? 'Офлайн-режим не готов. Оставьте установщик на Mac открытым и обновите страницу.';

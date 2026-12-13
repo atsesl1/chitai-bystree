@@ -14,15 +14,14 @@ html = html
   .replace("connect-src 'none'", "connect-src 'none'; worker-src 'self'; manifest-src 'self'")
   .replace('</head>', '  <link rel="manifest" href="./manifest.webmanifest">\n'
     + '  <link rel="apple-touch-icon" href="./icons/apple-touch.png">\n'
-    + '  <script defer src="./install.js"></script>\n</head>')
-  .replace('<span id="offline-status" hidden></span>', '<p id="offline-status" role="status">Подготавливаем офлайн-режим…</p>');
+    + '  <script defer src="./install.js"></script>\n</head>');
 if (publicSite) {
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const install = '<h3>Установка на iPhone</h3>\n'
     + '    <p>В Safari откройте «Поделиться» → «На экран “Домой”», включите «Открывать как веб-приложение» и нажмите «Добавить».</p>\n'
     + '    <p>Откройте читалку с иконки при подключении к интернету и дождитесь надписи «Можно читать офлайн». Затем можно открывать скачанные PDF в авиарежиме.</p>';
   html = html.replace('<h3>Статьи из меню Safari</h3>', install + '\n    <h3>Статьи из меню Safari</h3>')
-    .replace('id="offline-status" role=', `id="offline-status" data-ready="Можно читать офлайн · ${version}" data-failure="Офлайн-режим не готов. Подключитесь к интернету и обновите страницу." role=`);
+    .replace('id="offline-status"', `id="offline-status" data-ready="Можно читать офлайн · ${version}" data-failure="Офлайн-режим не готов. Подключитесь к интернету и обновите страницу."`);
 }
 await writeFile(app + '/index.html', html);
 

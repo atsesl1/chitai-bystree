@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clampSpeed, focusWord, wordsFrom } from '../src/text.js';
-import { readPdfItems, readPdfPage } from '../src/pdf-text.js';
+import { marginRanges, readPdfItems, readPdfPage } from '../src/pdf-text.js';
 
 test('Cyrillic, punctuation and combined Unicode characters stay intact', () => {
   assert.deepEqual(wordsFrom('  Ско\u00adрость.\n Hello! '), ['Скорость.', 'Hello!']);
@@ -13,6 +13,22 @@ test('Cyrillic, punctuation and combined Unicode characters stay intact', () => 
 });
 
 const span = (str, x, y, width = 150) => ({ str, transform: [12, 0, 0, 12, x, y], height: 12, width });
+
+test('margin filter uses neighbouring pages and keeps numbers and unique headings in the body', () => {
+  const text = 'Раздел\nЧасть вторая\nДанные\n2023\nИтог\n113';
+  const neighbours = [-2, 2].map(delta => ({ delta, text: 'Раздел\nЧасть вторая\nДругие данные\n' + (113 + delta) }));
+  const ranges = marginRanges(text, neighbours);
+  assert.deepEqual(ranges.map(([a, b]) => text.slice(a, b)), ['Раздел\nЧасть вторая\n', '113']);
+  assert.deepEqual(marginRanges('Название\nДанные\n2023', neighbours), []);
+});
+
+test('extracts a heading from large title lines without changing raw PDF text', () => {
+  const info = {};
+  const items = ['Университет', 'Название', 'исследования', 'Москва', '2023'].map((line, i) =>
+    ({ ...span(line, 40, 750 - i * 32), height: i === 1 || i === 2 ? 19 : 12 }));
+  assert.equal(readPdfItems(items, 600, [], info), items.map(item => item.str).join('\n'));
+  assert.equal(info.title, 'Название исследования');
+});
 
 test('PDF page text can span chunks in WebKit streams without async iteration', async () => {
   const stream = new ReadableStream({

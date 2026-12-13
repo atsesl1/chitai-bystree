@@ -1,6 +1,6 @@
 import { loadPdf } from './pdf-backend.js';
 import { pdfId } from './bookmark.js';
-import { readPdfPage } from './pdf-text.js';
+import { marginRanges, readPdfPage } from './pdf-text.js';
 
 export function openPdf(name, buffer, knownId) {
   let loadingTask;
@@ -13,12 +13,13 @@ export function openPdf(name, buffer, knownId) {
     const pdf = await loadingTask.promise;
     const pages = new Map();
 
-    function getLayout(number) {
+    function readLayout(number) {
       if (!pages.has(number)) {
         const layout = pdf.getPage(number).then(async page => {
           const captions = [];
-          const text = await readPdfPage(page, captions);
-          return { text, captions };
+          const info = {};
+          const text = await readPdfPage(page, captions, info);
+          return { text, captions, title: info.title };
         }).catch(error => {
           pages.delete(number);
           throw error;
@@ -28,11 +29,30 @@ export function openPdf(name, buffer, knownId) {
       return pages.get(number);
     }
 
+    async function getLayout(number, margins = false) {
+      const layout = await readLayout(number);
+      if (margins && !layout.headers) {
+        const neighbours = await Promise.all([-4, -2, -1, 1, 2, 4]
+          .filter(delta => number + delta > 0 && number + delta <= pdf.numPages)
+          .map(async delta => ({ delta, text: (await readLayout(number + delta).catch(() => null))?.text ?? '' })));
+        layout.headers = marginRanges(layout.text, neighbours);
+      }
+      return layout;
+    }
+
+    async function suggestTitle() {
+      const title = (await pdf.getMetadata().catch(() => null))?.info?.Title?.trim();
+      if (title && title.length < 230 && !/^(?:untitled|без названия|microsoft word)|\.(?:docx?|pdf)$/i.test(title)) return title;
+      const first = await readLayout(1);
+      if (!first.text && pdf.numPages > 1) return (await readLayout(2)).title;
+      return first.title;
+    }
+
     return {
       id, title: name,
       count: pdf.numPages,
       pdf: true,
-      getLayout,
+      getLayout, suggestTitle,
       async getPage(number) { return (await getLayout(number)).text; },
     };
   })();

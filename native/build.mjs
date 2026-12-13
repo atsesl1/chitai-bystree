@@ -68,15 +68,18 @@ const standalone = await build({
     },
   }],
 });
-const styles = (await Promise.all(['app.css', 'player.css'].map(file => readFile('web/' + file, 'utf8')))).join('\n');
+const template = await readFile('web/index.html', 'utf8');
+const sheets = [...template.matchAll(/<link rel="stylesheet" href="\.\/([^"]+\.css)"/g)];
+if (!sheets.length) throw new Error('В web/index.html не найдены стили читалки.');
+const styles = (await Promise.all(sheets.map(([, file]) => readFile('web/' + file, 'utf8')))).join('\n');
 const contentPolicy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src 'none'";
-const html = (await readFile('web/index.html', 'utf8'))
-  .replace(/  <link[^>]*>\n|  <script type="module"[^>]*><\/script>\n/g, '')
+const html = template
+  .replace(/<link\b[^>]*>|<script type="module"[^>]*><\/script>/g, '')
   .replace('</head>', () => `  <meta http-equiv="Content-Security-Policy" content="${contentPolicy}">\n  <style>${styles}</style>\n</head>`)
-  .replace(/    <h3>PDF с экрана «Домой»<\/h3>[\s\S]*?(?=    <h3>Статьи)/,
+  .replace(/<h3>PDF с экрана «Домой»<\/h3>[\s\S]*?(?=<h3>Статьи)/,
     '    <p>В приложении можно открывать PDF из «Файлов» и вставлять текст без подключения к интернету.</p>\n')
-  .replace(/    <a href="\.\/safari-shortcut\.txt" download>Скачать скрипт<\/a>\n/, '')
-  .replace('    <p id="copy-status"', '    <textarea id="shortcut-fallback" aria-label="Скрипт для команды Safari" rows="4" readonly hidden></textarea>\n    <p id="copy-status"')
+  .replace(/<a [^>]*href="\.\/safari-shortcut\.txt"[^>]*>.*?<\/a>/, '')
+  .replace(/<[^>]+id="copy-status"/, '<textarea id="shortcut-fallback" aria-label="Скрипт для команды Safari" rows="4" readonly hidden></textarea>\n    $&')
   .replace('</body>', () => `<script>${standalone.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
 await writeFile(`${output}/reader.html`, html);
 
@@ -90,6 +93,9 @@ const ios = `${output}/iPhone`;
 const icon = `${ios}/Assets.xcassets/AppIcon.appiconset`;
 await mkdir(icon, { recursive: true });
 await cp('native/ios/Reader.xcodeproj', `${ios}/Reader.xcodeproj`, { recursive: true });
+for (const file of ['Reader.xcconfig', 'PrivacyInfo.xcprivacy']) {
+  await copyFile(`native/ios/${file}`, `${ios}/${file}`);
+}
 await copyFile('native/ReaderApp.swift', `${ios}/ReaderApp.swift`);
 for (const resource of ['reader.html', 'safari-shortcut.txt', 'THIRD-PARTY.txt']) {
   await copyFile(`${output}/${resource}`, `${ios}/${resource}`);

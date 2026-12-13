@@ -7,8 +7,10 @@
 <output></output>
 <script type="module">
   import { createPlayer } from '../src/player.js';
+  import { newPlan, plannedSource } from '../src/reading-plan.js';
   const root = document.querySelector('#player');
-  const player = createPlayer(root, { speed: 800 });
+  let position;
+  const player = createPlayer(root, { speed: 800, onPosition: value => { position = value; } });
   const modal = root.querySelector('.reading-focus');
   const tap = modal.querySelector('.focus-pause');
   const settings = modal.querySelector('.focus-settings');
@@ -80,9 +82,12 @@
       check(context.open && !context.hidden && !modal.open, 'Закладка должна ожидать явного продолжения');
       check(context.querySelectorAll('mark').length === 1 && context.querySelector('mark').textContent === tokens[index],
         'В закладке выделено неверное слово');
-      const excerptWords = context.querySelector('p').textContent.split(' ').filter(token => token !== '…');
+      const excerptWords = context.querySelector('p').textContent.split(/\s+/).filter(token => token !== '…');
       check(excerptWords.join(' ') === tokens.slice(Math.max(0, index - 8), index + 9).join(' '),
         'Неверные границы отрывка вокруг закладки');
+      context.querySelector('.context-toggle').click();
+      check(context.querySelector('p').textContent === tokens.join(' '), 'Предложение не раскрылось');
+      context.querySelector('.context-toggle').click();
       check(play.textContent === 'Продолжить', 'У закладки нет действия «Продолжить»');
       play.click();
       check(modal.open && word.textContent === tokens[index], 'Продолжение пропустило слово закладки');
@@ -91,8 +96,42 @@
     }
     await player.setSource(book, { page: 1, word: 24, finished: true });
     check(context.hidden && play.textContent === 'Сначала', 'Завершённая книга показала закладку');
+
+    const pages = ['Перед этим. Измерения', 'проходили (СОС) в дневное время.', 'Следом ещё одно предложение.'];
+    const pdf = { count: 3, title: 'План', getLayout: async n => ({ text: pages[n - 1] }) };
+    await player.setSource(plannedSource(pdf, newPlan()), { page: 2, word: 3, finished: false });
+    const anchor = position;
+    check(anchor.offset === pages[1].indexOf('дневное'), 'Старой закладке не добавлено смещение');
+    await player.setSource(plannedSource(pdf, { ...newPlan(), brackets: 'all' }), anchor);
+    check(position.page === 2 && position.word === 2 && word.textContent === 'дневное', 'Фильтр сбросил закладку');
+    await player.sentence();
+    check(modal.open && word.textContent === 'Измерения' && position.page === 1, 'Начало предложения на предыдущей странице');
+    tap.click();
+    settings.click();
+    const partial = { ...newPlan(), omit: { 2: [[anchor.offset, pages[1].length]] } };
+    await player.setSource(plannedSource(pdf, partial), anchor);
+    check(position.page === 3 && word.textContent === 'Следом', 'Исключён конец страницы, но следующая не открылась');
+    await player.setSource(plannedSource(pdf, newPlan()), position);
+    await player.sentence();
+    check(modal.open && word.textContent === 'Следом', 'Начало предложения совпало с началом страницы');
+    tap.click();
+    settings.click();
+    const selection = { ...newPlan(), mode: 'fragments', include: { 1: [[0, 5]] } };
+    await player.setSource(plannedSource(pdf, selection), anchor);
+    check(position.page === 1 && position.fraction === 0 && position.remainingWords === 1, 'Подборка до закладки не открылась с начала');
+    check(root.querySelector('.progress-bar').value === 0, 'У подборки неверный прогресс');
+    player.play();
+    check(modal.open && word.textContent === 'Перед', 'Кнопка продолжения должна открыть чтение');
+    tap.click();
+    settings.click();
     await player.setSource({ title: 'Вставленный текст', count: 1, getPage: async () => 'Новый текст' });
     check(context.hidden && play.textContent === 'Читать', 'Вставленный текст унаследовал закладку');
+    root.style.width = '280px';
+    await player.setSource({ title: 'Узкий экран', count: 1, getPage: async () => 'сельскохозяйственной' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bounds = root.querySelector('.reading-stage').getBoundingClientRect();
+    const edge = word.querySelector('.word-right').getBoundingClientRect().right;
+    check(edge <= bounds.right, 'Окончание длинного слова обрезано');
     document.querySelector('output').value = 'PASS';
   } catch (error) {
     document.querySelector('output').value = String(error);

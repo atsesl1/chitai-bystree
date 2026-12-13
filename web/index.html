@@ -9,116 +9,187 @@
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/apple-touch.png">
   <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./plan.css">
   <link rel="stylesheet" href="./player.css">
   <script type="module" src="./src/app.js"></script>
   <title>Читай быстрее</title>
 </head>
-<body>
+<body id="drop-zone">
   <header class="topbar">
     <div class="topbar-inner">
       <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Читай быстрее</span>
-      <button id="setup-open" class="setup-button" type="button">
-        <span class="phone-icon" aria-hidden="true"></span>Настройка iPhone
-      </button>
+      <div class="top-actions">
+        <button id="paste-open" class="text-button" type="button" aria-label="Вставить текст" title="Вставить текст">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6m-6 4h4"/></svg>
+          <span>Вставить текст</span>
+        </button>
+        <button id="prefs-open" class="icon-button" type="button" aria-label="Настройки чтения" title="Настройки чтения">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+        </button>
+      </div>
     </div>
   </header>
   <main>
-    <div class="intro">
-      <h1>Читалка</h1>
-      <p>Откройте PDF или вставьте текст и выберите свой темп.</p>
-      <span id="offline-status" hidden></span>
+    <div class="library-heading">
+      <h1>Моя библиотека</h1>
+      <button id="file-button" class="paste-button" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Открыть PDF
+      </button>
+      <input id="pdf-file" type="file" accept=".pdf,application/pdf" hidden>
     </div>
-    <section class="recent-books" aria-labelledby="recent-heading">
-      <div class="recent-heading">
-        <h2 id="recent-heading">Последние книги</h2>
-        <button type="button" id="recent-more" aria-controls="recent-list" hidden></button>
-      </div>
-      <p id="recent-empty" hidden>Откройте PDF один раз, чтобы он появился здесь для чтения офлайн.</p>
-      <ul id="recent-list"></ul>
-      <p id="recent-status" role="status"></p>
-    </section>
-    <div class="workspace">
-      <section class="source-panel" aria-labelledby="source-heading">
-        <h2 id="source-heading">Что почитаем?</h2>
-        <div id="drop-zone" class="drop-zone">
-          <div class="file-icon" aria-hidden="true">PDF</div>
-          <button id="file-button" class="file-button" type="button">Открыть PDF</button>
-          <input id="pdf-file" type="file" accept=".pdf,application/pdf" hidden>
-          <p class="file-hint"><span>Выберите файл</span><span class="drop-hint"> или перетащите сюда</span>.</p>
+    <p id="import-status" role="status"></p>
+    <p id="recent-status" role="status"></p>
+    <section id="welcome" aria-labelledby="welcome-title" hidden>
+      <div class="sample-art" aria-hidden="true"></div>
+      <div>
+        <h2 id="welcome-title">Слово за словом</h2>
+        <p>Откройте PDF или вставьте текст. Смотрите на выделенную букву, пока слова сменяют друг друга в вашем темпе.</p>
+        <div class="actions">
+          <button id="first-file" class="file-button" type="button">Открыть PDF</button>
+          <button id="first-paste" class="paste-button" type="button">Вставить текст</button>
         </div>
-        <form id="paste-form">
-          <label for="pasted-text">Или вставьте текст</label>
-          <textarea id="pasted-text" rows="3" aria-describedby="import-status" required placeholder="Текст статьи или фрагмент"></textarea>
-          <button class="paste-button" type="submit">Загрузить текст</button>
-        </form>
-        <p id="import-status" role="status"></p>
         <button id="demo-button" class="text-button" type="button">Попробовать на примере</button>
-      </section>
-      <section id="player" aria-label="Плеер для чтения" tabindex="-1"></section>
-    </div>
+      </div>
+    </section>
+    <section id="player" aria-label="Текущая книга" tabindex="-1" hidden></section>
+    <section class="recent-books" id="shelf" aria-labelledby="recent-heading" hidden>
+      <div class="recent-heading">
+        <h2 id="recent-heading">Книги на устройстве</h2>
+        <button type="button" id="recent-more" class="text-button" aria-controls="recent-list" hidden></button>
+      </div>
+      <ul id="recent-list"></ul>
+    </section>
     <footer class="page-footer">
-      <span>PDF и текст обрабатываются на устройстве.</span>
-      <span class="keyboard-hints"><kbd>Пробел</kbd> читать / пауза <kbd>←</kbd> назад</span>
+      <div><span id="offline-status" hidden></span><span id="privacy">Книги и закладки хранятся на этом устройстве.</span></div>
+      <button id="setup-open" class="text-button" type="button">Настройка iPhone</button>
     </footer>
   </main>
+  <dialog id="paste-dialog" aria-labelledby="paste-title">
+    <div class="setup-head"><h2 id="paste-title">Вставить текст</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    </div>
+    <form id="paste-form">
+      <label for="pasted-text">Текст статьи или фрагмент книги</label>
+      <textarea id="pasted-text" rows="8" required autofocus aria-describedby="paste-status"></textarea>
+      <p id="paste-status" role="status">Вставленный текст доступен до закрытия читалки.</p>
+      <button class="file-button" type="submit">Открыть текст</button>
+    </form>
+  </dialog>
+  <dialog id="prefs" aria-labelledby="prefs-title">
+    <div class="setup-head"><h2 id="prefs-title">Настройки чтения</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    </div>
+    <div id="preview-slot"></div>
+    <label class="pref-row">Размер слова
+      <select id="font-size"><option value="0.8">Мелкий</option><option value="1" selected>Обычный</option><option value="1.25">Крупный</option><option value="1.55">Очень крупный</option></select>
+    </label>
+    <label class="pref-row">Цвет буквы
+      <select id="tint"><option value="coral">Коралловый</option><option value="sky">Голубой</option><option value="gold">Золотой</option></select>
+    </label>
+    <label class="pref-row">Направляющая<input id="guide" type="checkbox" checked></label>
+    <label class="pref-row">Тема библиотеки
+      <select id="theme"><option value="paper">Бумага</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
+    </label>
+    <p class="hint">Коснитесь экрана или нажмите пробел для паузы. Повторите, чтобы продолжить. Стрелка влево возвращает на 10 слов.</p>
+    <div class="actions">
+      <button id="prefs-done" class="paste-button" type="button">Готово</button>
+      <button id="prefs-play" class="file-button" type="button">Продолжить</button>
+    </div>
+  </dialog>
+  <dialog id="book-dialog" aria-labelledby="book-title">
+    <div class="setup-head"><h2 id="book-title">О книге</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    </div>
+    <form id="rename-form">
+      <label for="book-name">Название в библиотеке</label>
+      <textarea rows="3" maxlength="400" id="book-name" required></textarea>
+      <p id="book-file"></p>
+      <div class="actions">
+        <button id="remove-open" class="text-button danger" type="button">Убрать копию</button>
+        <button class="file-button" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-detail">
     <h2 id="remove-title">Убрать книгу?</h2>
     <p id="remove-detail">Будет удалена копия на этом устройстве. Исходный PDF и закладка сохранятся.</p>
-    <form method="dialog" class="plan-actions">
+    <form method="dialog" class="actions">
       <button class="paste-button" autofocus>Отмена</button>
       <button type="button" id="remove-confirm" class="file-button">Убрать копию</button>
     </form>
   </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-title">
     <div class="setup-head">
-      <h2 id="plan-title">Что читать в PDF</h2>
-      <form method="dialog"><button class="close-button" aria-label="Закрыть без применения">×</button></form>
+      <h2 id="plan-title">Выбор фрагментов</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть без применения" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
     </div>
-    <label class="plan-field">Читать
-      <select id="plan-mode">
-        <option value="book">Книгу с выбранного места</option>
-        <option value="fragments">Только выделенные фрагменты</option>
+    <div class="plan-controls">
+      <select id="plan-mode" aria-label="Что читать">
+        <option value="book">Книга с пропусками</option>
+        <option value="fragments">Только выбранное</option>
       </select>
-    </label>
-    <div class="plan-page-nav">
-      <label>Страница <input id="plan-page" type="number" min="1" inputmode="numeric"></label>
-      <span id="plan-count"></span>
-      <button type="button" id="plan-prev" class="paste-button" aria-label="Предыдущая страница PDF">Назад</button>
-      <button type="button" id="plan-next" class="paste-button" aria-label="Следующая страница PDF">Далее</button>
+      <div class="plan-page-nav">
+        <button type="button" id="plan-prev" aria-label="Предыдущая страница PDF">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <label>Стр. <input id="plan-page" type="number" min="1" inputmode="numeric" aria-label="Страница PDF"></label>
+        <span id="plan-count"></span>
+        <button type="button" id="plan-next" aria-label="Следующая страница PDF">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+      </div>
     </div>
-    <label for="plan-text" id="plan-hint">Выделите нужный отрывок в тексте страницы.</label>
-    <textarea id="plan-text" rows="6" readonly></textarea>
-    <div class="plan-actions">
-      <button type="button" class="paste-button" id="plan-intro">Начать после «Введения»</button>
-      <button type="button" class="paste-button" id="plan-start">Начать отсюда</button>
-      <button type="button" class="paste-button" id="plan-add" hidden>Добавить выделенное</button>
-      <button type="button" class="paste-button" id="plan-omit">Пропустить выделенное</button>
+    <div id="plan-scroll">
+      <div class="plan-tools">
+        <button type="button" class="text-button" id="plan-intro">Начать после введения</button>
+        <button type="button" class="text-button" id="plan-filters" aria-expanded="false" aria-controls="plan-options">Фильтры</button>
+      </div>
+      <div id="plan-options" hidden>
+        <label class="plan-field">Текст в круглых скобках
+          <select id="plan-brackets">
+            <option value="keep">Читать полностью</option>
+            <option value="sources">Пропускать ссылки</option>
+            <option value="all">Пропускать всё в скобках</option>
+          </select>
+        </label>
+        <label class="plan-check"><input id="plan-captions" type="checkbox"> Пропускать подписи к рисункам</label>
+        <label class="plan-check"><input id="plan-headers" type="checkbox"> Пропускать номера страниц и колонтитулы</label>
+      </div>
+      <p id="plan-message" role="status"></p>
+      <div class="plan-views" role="group" aria-label="Способ выбора">
+        <button id="plan-blocks" type="button" aria-pressed="true">Абзацы</button>
+        <button id="plan-exact" type="button" aria-pressed="false">Выделение</button>
+        <button id="plan-preview" type="button" aria-pressed="false">Просмотр</button>
+      </div>
+      <p id="plan-hint"></p>
+      <div id="plan-paragraphs" role="group" aria-labelledby="plan-hint"></div>
+      <div id="plan-selection" hidden>
+        <textarea id="plan-text" aria-labelledby="plan-hint" rows="8" readonly></textarea>
+        <div class="plan-actions">
+          <button type="button" class="paste-button" id="plan-start">Начать отсюда</button>
+          <button type="button" class="paste-button" id="plan-add" hidden>Добавить выделенное</button>
+          <button type="button" class="paste-button" id="plan-omit">Пропустить</button>
+        </div>
+      </div>
+      <p id="plan-result" hidden></p>
     </div>
-    <p class="plan-note" id="plan-note" role="status"></p>
-    <div class="plan-filters">
-      <label class="plan-field">Текст в круглых скобках
-        <select id="plan-brackets">
-          <option value="keep">Читать полностью</option>
-          <option value="sources">Пропускать ссылки</option>
-          <option value="all">Пропускать всё в скобках</option>
-        </select>
-      </label>
-      <label class="plan-check"><input id="plan-captions" type="checkbox"> Пропускать подписи к рисункам</label>
-    </div>
-    <details id="plan-preview">
-      <summary>Что попадёт в плеер на этой странице</summary>
-      <p id="plan-result"></p>
-    </details>
     <div class="plan-footer">
-      <button type="button" id="plan-apply" class="file-button">Применить</button>
-      <button type="button" id="plan-undo" class="text-button">Отменить правку</button>
-      <button type="button" id="plan-reset" class="text-button">Сбросить всё</button>
+      <p id="plan-note" role="status"></p>
+      <div class="plan-actions">
+        <button type="button" class="text-button" id="plan-undo" aria-label="Отменить правку" title="Отменить правку">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 10h10a5 5 0 1 1 0 10h-3M9 5l-5 5 5 5"/>
+          </svg>
+        </button>
+        <button type="button" id="plan-reset" class="text-button">Сбросить</button>
+        <button type="button" id="plan-apply" class="file-button">Применить</button>
+      </div>
     </div>
   </dialog>
   <dialog id="setup-dialog" aria-labelledby="setup-title">
     <div class="setup-head">
       <h2 id="setup-title">Читалка на iPhone</h2>
-      <form method="dialog"><button class="close-button" aria-label="Закрыть настройку" value="cancel">×</button></form>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть настройку" value="cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
     </div>
     <h3>PDF с экрана «Домой»</h3>
     <p>Откройте эту страницу в Safari. Нажмите «Поделиться» → «На экран “Домой”», включите «Открывать как веб-приложение» и нажмите «Добавить».</p>

@@ -68,7 +68,8 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  const key = request.mode === 'navigate' && url.pathname === new URL(shell).pathname ? shell : url.href;
+  const home = new URL(shell).pathname;
+  const key = request.mode === 'navigate' && (url.pathname === home || url.pathname === home + 'index.html') ? shell : url.href;
   if (!assets.has(key)) return;
   event.respondWith((async () => {
     const file = await withFiles('readonly', store => store.get([VERSION, key]));

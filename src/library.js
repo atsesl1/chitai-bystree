@@ -34,13 +34,19 @@ async function transaction(stores, mode, run) {
 }
 
 export async function listBooks() {
-  const books = await transaction('books', 'readonly', tx => tx.objectStore('books').getAll());
+  let copies;
+  const books = await transaction(['books', 'pdfs'], 'readonly', tx => {
+    copies = tx.objectStore('pdfs').getAllKeys();
+    return tx.objectStore('books').getAll();
+  });
+  const available = new Set(copies.result);
+  for (const book of books) book.missing = !available.has(book.id);
   return books.sort((a, b) => b.opened - a.opened || a.name.localeCompare(b.name));
 }
 
 export async function readBook(id) {
   const bytes = await transaction('pdfs', 'readonly', tx => tx.objectStore('pdfs').get(id));
-  if (!bytes) throw new DOMException('Missing offline copy', 'NotFoundError');
+  if (!bytes?.byteLength) throw new DOMException('Missing offline copy', 'NotFoundError');
   return bytes;
 }
 
@@ -49,19 +55,20 @@ export function saveBook(book, bytes) {
     const books = tx.objectStore('books');
     const found = books.get(book.id);
     found.onsuccess = () => {
-      // The content hash identifies immutable bytes, even if the user renamed the file.
-      if (!found.result) tx.objectStore('pdfs').add(bytes, book.id);
-      if (!found.result || found.result.opened <= book.opened) books.put(book);
+      // Re-import also repairs a missing or damaged copy without losing the custom title.
+      tx.objectStore('pdfs').put(bytes, book.id);
+      if (!found.result || found.result.opened <= book.opened) books.put({ ...found.result, ...book });
     };
   });
 }
 
-export function touchBook(id, opened) {
+export function updateBook(id, changes) {
   return transaction('books', 'readwrite', tx => {
     const books = tx.objectStore('books');
     const found = books.get(id);
     found.onsuccess = () => {
-      if (found.result) books.put({ ...found.result, opened: Math.max(opened, found.result.opened) });
+      if (found.result) books.put({ ...found.result, ...changes,
+        opened: Math.max(changes.opened ?? 0, found.result.opened) });
     };
   });
 }

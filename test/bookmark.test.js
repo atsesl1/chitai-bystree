@@ -61,3 +61,21 @@ test('unavailable writes report once and a later checkpoint retries', () => {
   book.savePosition(position);
   assert.deepEqual(openBookmark('a', 2, store, assert.fail).position, position);
 });
+
+test('legacy positions gain durable PDF offsets and survive a filter edit', () => {
+  const store = memory();
+  const old = newPlan();
+  delete old.headers;
+  const position = { page: 3, word: 4, finished: false };
+  store.setItem('chitai:bookmark:v1:x', JSON.stringify({ plan: old, position }));
+  const book = openBookmark('x', 7, store, assert.fail);
+  assert.equal(book.plan.headers, false);
+  assert.deepEqual(book.position, position);
+  const anchored = { ...position, offset: 31, fraction: 0.3, remainingWords: 701 };
+  book.savePosition(anchored);
+  book.setPlan({ ...book.plan, captions: true }, book.position);
+  const reopened = openBookmark('x', 7, store, assert.fail);
+  assert.equal(book.plan.captions, true);
+  assert.equal(reopened.plan.captions, true);
+  assert.deepEqual(reopened.position, anchored);
+});

@@ -20,7 +20,8 @@ function validRanges(map, count) {
 function validPlan(plan, count) {
   return plan && ['book', 'fragments'].includes(plan.mode) && pageNumber(plan.startPage, count) &&
     offset(plan.startOffset) && ['keep', 'sources', 'all'].includes(plan.brackets) &&
-    typeof plan.captions === 'boolean' && validRanges(plan.include, count) && validRanges(plan.omit, count) &&
+    typeof plan.captions === 'boolean' && (plan.headers === undefined || typeof plan.headers === 'boolean') &&
+    validRanges(plan.include, count) && validRanges(plan.omit, count) &&
     (plan.mode !== 'fragments' || Object.keys(plan.include).length > 0);
 }
 
@@ -34,7 +35,7 @@ export function openBookmark(id, count, storage, onWriteError) {
     let record;
     try { record = JSON.parse(raw); } catch { /* A damaged entry affects only this book. */ }
     if (validPlan(record?.plan, count)) {
-      plan = record.plan;
+      plan = { ...newPlan(), ...record.plan };
       const p = record.position;
       if (p && pageNumber(p.page, count) && offset(p.word) && typeof p.finished === 'boolean') position = p;
     }
@@ -42,19 +43,22 @@ export function openBookmark(id, count, storage, onWriteError) {
   // Keep the plan and its word coordinates atomic, including across multiple windows.
   let planJSON = JSON.stringify(plan);
   function write(next) {
+    position = next;
     try {
       storage.setItem(key, '{"plan":' + planJSON + ',"position":' + JSON.stringify(next) + '}');
       writeWarningShown = false;
     } catch {
-      if (!writeWarningShown) onWriteError();
+      if (!writeWarningShown) onWriteError?.();
       writeWarningShown = true;
     }
   }
   return {
-    plan, position,
-    setPlan(next) {
+    get plan() { return plan; },
+    get position() { return position; },
+    setPlan(next, anchor = null) {
+      plan = next;
       planJSON = JSON.stringify(next);
-      write(null);
+      write(anchor);
     },
     savePosition(next) { write(next); },
   };

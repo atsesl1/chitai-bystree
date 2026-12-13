@@ -1,5 +1,5 @@
-import { readBook, saveBook, touchBook } from './library.js';
-import { createRecentBooks } from './recent.js';
+import { readBook, saveBook, updateBook } from './library.js';
+import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
 import { createPreparation } from './prepare.js';
@@ -7,145 +7,237 @@ import { textSource } from './text.js';
 
 const get = id => document.getElementById(id);
 const reader = get('player');
+const welcome = get('welcome');
+const prefs = get('prefs');
+const input = get('pdf-file');
+const paste = get('paste-dialog');
+const importStatus = get('import-status');
+const dropZone = get('drop-zone');
+const setup = get('setup-dialog');
 const speedKey = 'reading-speed';
 let bookmark;
 let activeId;
+let currentImport;
+let generation = 0;
+let restoring;
+let position;
+let pdf;
 let savedSpeed;
 try { savedSpeed = localStorage.getItem(speedKey); } catch {}
 const player = createPlayer(reader, {
   speed: savedSpeed,
-  onPosition(position) {
-    bookmark?.savePosition(position);
-    recent.progress(activeId, position);
+  slot: get('preview-slot'),
+  onSettings: openSettings,
+  onPosition(next) {
+    position = next;
+    bookmark?.savePosition(next);
+    recent.progress(activeId, next);
   },
   onPrepare: page => preparation.open(page),
   onSpeed(speed) {
     try { localStorage.setItem(speedKey, speed); } catch {}
   },
 });
-const preparation = createPreparation((source, plan) => {
-  bookmark?.setPlan(plan);
-  void player.setSource(source);
-  toPlayer();
+const preparation = createPreparation((source, plan, restart) => {
+  const anchor = restart || !position ? null : { ...position, finished: false };
+  bookmark?.setPlan(plan, anchor);
+  void player.setSource(source, anchor);
+  focusPlayer();
+}, () => player.speed);
+const recent = createRecentBooks({
+  openBook(book) {
+    if (activeId === book.id && player.ready) focusPlayer();
+    else void importPdf(null, book);
+  },
+  restoreBook(book) { restoring = book; input.click(); },
+  renamed(name) {
+    pdf.title = name;
+    player.rename(name);
+    showCover(name);
+  },
+  removed(first) {
+    if (first) void importPdf(null, first, true);
+    else { clearImport(); showWelcome(); }
+  },
 });
-const recent = createRecentBooks(book => importPdf(null, book));
-const input = get('pdf-file');
-const dropZone = get('drop-zone');
-const importStatus = get('import-status');
-const setup = get('setup-dialog');
-let currentImport;
-let generation = 0;
 
-function showImportStatus(message) {
+document.querySelector('.sample-art').append(cover('2', ' '), cover('0', 'Читай быстрее'));
+recent.refresh().then(book => {
+  if (generation !== 0) return;
+  if (book) void importPdf(null, book, true);
+  else showWelcome();
+});
+
+function showImportStatus(message, busy = false) {
   importStatus.textContent = message;
+  importStatus.toggleAttribute('data-busy', busy);
+}
+
+function showCover(name) {
+  reader.querySelector('.cover')?.remove();
+  reader.prepend(cover(activeId, name));
+}
+
+function showWelcome() {
+  reader.hidden = true;
+  welcome.hidden = false;
 }
 
 function clearImport() {
   generation++;
-  bookmark = null;
-  activeId = null;
+  void player.setSource(null);
+  bookmark = position = activeId = pdf = null;
   preparation.setPdf(null);
   currentImport?.cancel();
   currentImport = null;
+  reader.hidden = welcome.hidden = true;
+  recent.select(null);
   return generation;
 }
 
-function toPlayer() {
+function focusPlayer() {
   reader.focus({ preventScroll: true });
-  if (matchMedia('(max-width: 760px)').matches) reader.scrollIntoView({ block: 'start' });
+  reader.scrollIntoView({ block: 'nearest' });
 }
 
-async function importPdf(file, book) {
+async function importPdf(file, book, automatic = false, repair) {
   if (!file && !book) return;
   if (file && !/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
     showImportStatus('Выберите файл в формате PDF.');
     return;
   }
-  const activeGeneration = clearImport();
+  const ticket = clearImport();
   const opened = Date.now();
-  recent.message('');
-  void player.setSource(null);
-  showImportStatus('Открываем PDF…');
+  if (!automatic) recent.message('');
+  showImportStatus('Открываем PDF…', true);
   try {
     const [{ openPdf }, bytes] = await Promise.all([import('./pdf.js'), book ? readBook(book.id) : file.arrayBuffer()]);
-    if (activeGeneration !== generation) return;
-    // PDF.js can transfer its buffer. Keep the imported bytes for the durable copy.
+    if (ticket !== generation) return;
     currentImport = openPdf(book?.name ?? file.name, book ? bytes : bytes.slice(0), book?.id);
     const source = await currentImport.source;
-    if (activeGeneration !== generation) return;
+    if (ticket !== generation) return;
+    if (repair && source.id !== repair.id) {
+      clearImport();
+      showWelcome();
+      showImportStatus('Выбран другой PDF. Нажмите на книгу ещё раз и выберите исходный файл.');
+      return;
+    }
+    const known = book ?? recent.find(source.id);
+    const title = known?.title || await source.suggestTitle().catch(() => '') || '';
+    if (ticket !== generation) return;
+    const name = source.title;
+    source.title = displayTitle({ name, title, customTitle: known?.customTitle });
     if (source.id) {
       try {
-        if (book) await touchBook(source.id, opened);
-        else {
-          showImportStatus('Сохраняем PDF на устройстве…');
-          await saveBook({ id: source.id, name: file.name, count: source.count, opened }, bytes);
+        if (book) {
+          if (!automatic || book.title !== title) await updateBook(source.id, automatic ? { title } : { title, opened });
+        } else {
+          showImportStatus('Сохраняем PDF на устройстве…', true);
+          await saveBook({ id: source.id, name, title, count: source.count, opened }, bytes);
         }
       } catch (error) {
-        if (activeGeneration === generation) recent.message(error.name === 'QuotaExceededError'
-          ? 'Для копии PDF не хватило места. Уберите ненужную книгу и откройте файл снова.'
-          : 'Не удалось сохранить запись в последних книгах. Этот PDF можно читать сейчас.');
+        if (ticket === generation) recent.message(error.name === 'QuotaExceededError'
+          ? 'Не хватает места для копии. Уберите ненужную книгу и откройте файл снова.'
+          : 'Не удалось сохранить книгу на устройстве. PDF можно читать сейчас.');
       }
       void recent.refresh();
     }
-    if (activeGeneration !== generation) return;
+    if (ticket !== generation) return;
+    pdf = source;
     activeId = source.id;
+    recent.select(activeId);
     showImportStatus('');
-    const storageWarning = () => showImportStatus('Читалке недоступно сохранение закладки на этом устройстве.');
+    const storageWarning = () => showImportStatus('Не удалось сохранить закладку на этом устройстве.');
     try {
       if (source.id) bookmark = openBookmark(source.id, source.count, localStorage, storageWarning);
       else storageWarning();
     } catch { storageWarning(); }
     const reading = preparation.setPdf(source, bookmark?.plan);
-    const ready = player.setSource(reading, bookmark?.position);
-    toPlayer();
-    if (book) reader.scrollIntoView({ block: 'nearest' });
-    await ready;
+    showCover(source.title);
+    reader.hidden = false;
+    await player.setSource(reading, bookmark?.position);
+    if (!automatic && ticket === generation) focusPlayer();
   } catch (error) {
-    if (activeGeneration !== generation) return;
-    currentImport?.cancel();
-    currentImport = null;
+    if (ticket !== generation) return;
+    clearImport();
+    showWelcome();
     if (book) {
-      recent.message(error?.name === 'NotFoundError' ? 'Копия больше недоступна. Откройте исходный PDF ещё раз.' :
-        'Не удалось открыть сохранённую копию. Попробуйте открыть исходный PDF.');
+      recent.message(error?.name === 'NotFoundError' ? 'Копии нет на устройстве. Нажмите на книгу и выберите исходный PDF.' :
+        'Не удалось открыть сохранённую копию. Откройте исходный PDF ещё раз.');
       void recent.refresh();
       showImportStatus('');
       return;
     }
     showImportStatus(error?.name === 'PasswordException'
       ? 'Этот PDF защищён паролем. Откройте копию без пароля.'
-      : 'Не удалось открыть PDF. Проверьте, что файл открывается в обычном просмотрщике.');
+      : 'Не удалось открыть PDF. Проверьте файл в обычном просмотрщике.');
   }
 }
 
 function loadText(text, title) {
   clearImport();
   showImportStatus('');
+  recent.message('');
+  showCover(title);
+  reader.hidden = false;
   void player.setSource(textSource(text, title));
-  toPlayer();
+  focusPlayer();
 }
 
-get('file-button').addEventListener('click', () => input.click());
+function openSettings() {
+  get('prefs-play').hidden = !player.ready;
+  get('prefs-play').textContent = reader.querySelector('.play-button').textContent;
+  prefs.showModal();
+}
+get('prefs-open').onclick = openSettings;
+get('prefs-done').onclick = () => prefs.close();
+get('prefs-play').onclick = () => { prefs.close(); player.play(); };
+for (const key of ['theme', 'font-size', 'tint', 'guide']) {
+  const field = get(key);
+  const preference = 'chitai:' + key;
+  const root = document.documentElement;
+  function apply() {
+    if (key === 'theme') {
+      root.dataset.theme = field.value;
+      document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--paper').trim();
+    } else if (key === 'font-size') root.style.setProperty('--reading-size', field.value);
+    else if (key === 'tint') root.dataset.tint = field.value;
+    else root.toggleAttribute('data-no-guide', !field.checked);
+  }
+  try {
+    const value = localStorage.getItem(preference);
+    if (key === 'guide') field.checked = value !== 'false';
+    else if (Array.from(field.options).some(option => option.value === value)) field.value = value;
+  } catch {}
+  apply();
+  field.onchange = () => {
+    apply();
+    try { localStorage.setItem(preference, key === 'guide' ? field.checked : field.value); } catch {}
+  };
+}
+get('first-file').onclick = get('file-button').onclick = () => { restoring = null; input.click(); };
+get('first-paste').onclick = get('paste-open').onclick = () => paste.showModal();
+input.addEventListener('cancel', () => { restoring = null; });
 input.addEventListener('change', () => {
   const file = input.files[0];
   input.value = '';
-  void importPdf(file);
+  void importPdf(file, null, false, restoring);
+  restoring = null;
 });
-for (const type of ['dragover', 'drop']) {
-  window.addEventListener(type, event => {
-    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-  });
-}
-dropZone.addEventListener('dragover', event => {
-  if (!event.dataTransfer.types.includes('Files')) return;
+window.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files') || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
   event.dataTransfer.dropEffect = 'copy';
   dropZone.classList.add('dragging');
 });
-dropZone.addEventListener('dragleave', event => {
-  if (!dropZone.contains(event.relatedTarget)) dropZone.classList.remove('dragging');
+window.addEventListener('dragleave', event => {
+  if (!event.relatedTarget) dropZone.classList.remove('dragging');
 });
-dropZone.addEventListener('drop', event => {
+window.addEventListener('drop', event => {
   dropZone.classList.remove('dragging');
-  void importPdf(event.dataTransfer.files[0]);
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  if (!document.querySelector('dialog[open]')) void importPdf(event.dataTransfer.files[0]);
 });
 get('paste-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -154,9 +246,10 @@ get('paste-form').addEventListener('submit', event => {
   if (!/[\p{L}\p{N}]/u.test(text)) {
     field.setAttribute('aria-invalid', 'true');
     field.focus();
-    showImportStatus('Вставьте текст, чтобы начать чтение.');
+    get('paste-status').textContent = 'Вставьте текст, чтобы начать чтение.';
     return;
   }
+  paste.close();
   loadText(text, 'Вставленный текст');
 });
 get('pasted-text').addEventListener('input', event => {

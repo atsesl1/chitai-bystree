@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Проверка восстановления офлайн-копии</title>
+<output></output>
+<script type="module">
+  import { listBooks, readBook, removeBook, saveBook, updateBook } from '../src/library.js';
+
+  const id = 'test-' + crypto.randomUUID();
+  const meta = { id, name: 'Проба.pdf', count: 2, opened: 1 };
+  const pdf = Uint8Array.of(1, 2, 3).buffer;
+  const entry = async () => (await listBooks()).find(book => book.id === id);
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  try {
+    await saveBook(meta, pdf);
+    await updateBook(id, { customTitle: 'Своё название' });
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('chitai:library:v1');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('pdfs', 'readwrite');
+        tx.objectStore('pdfs').delete(id);
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+    check((await entry()).missing, 'Отсутствующую копию не отметили');
+    await saveBook({ ...meta, opened: 2 }, pdf);
+    check(!(await entry()).missing && (await entry()).customTitle === 'Своё название', 'Не восстановлены данные книги');
+    check(new Uint8Array(await readBook(id)).join() === '1,2,3', 'Не восстановлены байты');
+    document.querySelector('output').value = 'PASS';
+  } catch (error) {
+    document.querySelector('output').value = String(error);
+    throw error;
+  } finally { await removeBook(id); }
+</script>
+</html>

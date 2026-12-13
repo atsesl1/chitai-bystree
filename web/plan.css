@@ -1,0 +1,189 @@
+#plan-dialog {
+  --gutter: 2rem;
+  width: min(48rem, calc(100% - 2rem));
+  height: min(56rem, calc(100dvh - 3rem));
+  max-width: 100%;
+  max-height: 100dvh;
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+#plan-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+#plan-dialog > * { padding-inline: var(--gutter); }
+#plan-dialog .setup-head { padding-top: 1.25rem; margin: 0; }
+#plan-title { margin: 0; font-size: 1.375rem; line-height: 1.2; text-wrap: balance; }
+#plan-dialog :is(select, input[type=number], textarea) {
+  border-radius: .55rem;
+  border: 1px solid var(--muted);
+  padding: .5rem;
+  color: inherit;
+  background: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+  min-height: 2.75rem;
+  min-width: 0;
+  max-width: 100%;
+}
+#plan-dialog :is(select, input, button, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#plan-dialog :disabled { opacity: .5; cursor: default; }
+#plan-dialog button { min-height: 2.75rem; margin: 0; }
+.plan-controls, .plan-page-nav, .plan-tools, #plan-dialog .plan-actions, .plan-check, .plan-field {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+}
+.plan-controls, .plan-tools, .plan-field { justify-content: space-between; flex-wrap: wrap; }
+.plan-controls { padding-block: .875rem; border-bottom: 1px solid var(--line); }
+.plan-page-nav { gap: .5rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.plan-page-nav label { white-space: nowrap; }
+#plan-page { width: 4.5rem; text-align: center; appearance: textfield; }
+#plan-page::-webkit-inner-spin-button { appearance: none; }
+.plan-page-nav button, .plan-views button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: .5rem;
+}
+.plan-page-nav button, #plan-dialog #plan-undo {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  padding: 0;
+}
+#plan-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 1rem;
+  scroll-padding: .625rem;
+}
+.plan-tools { gap: .25rem .75rem; padding-block: .5rem; }
+#plan-dialog .text-button { padding-inline: .25rem; font-size: .9375rem; }
+#plan-dialog #plan-filters { margin-inline-start: auto; }
+#plan-filters::after {
+  content: '';
+  display: inline-block;
+  margin: 0 .25rem .15rem .05rem;
+  width: .44rem;
+  height: .44rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#plan-filters[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: -.08rem; }
+#plan-options { margin-bottom: 1rem; }
+.plan-field { gap: .5rem; margin-bottom: .5rem; }
+.plan-check { min-height: 2.75rem; padding-block: .375rem; cursor: pointer; }
+#plan-dialog input[type=checkbox] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.plan-views {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1.1fr;
+  padding: .1875rem;
+  border-radius: .6875rem;
+  background: var(--soft);
+}
+.plan-views button {
+  padding: .375rem .25rem;
+  font-size: .9375rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.plan-views button[aria-pressed=true] {
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #16292026;
+}
+#plan-dialog :is(#plan-hint, #plan-message, #plan-note) {
+  font-size: .9375rem;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: .875rem 0 .625rem;
+  text-wrap: pretty;
+}
+#plan-message:empty { display: none; }
+#plan-dialog :is(#plan-paragraphs, #plan-text, #plan-result) {
+  font: 1.125rem/1.55 var(--serif);
+  overflow-wrap: anywhere;
+}
+#plan-dialog #plan-text { width: 100%; padding: .875rem; display: block; resize: vertical; margin-block-end: .75rem; }
+#plan-text::selection { color: var(--on-accent); background: var(--accent); }
+#plan-paragraphs, #plan-result { max-width: 72ch; margin-inline: auto; }
+#plan-result { margin-block: 0; white-space: pre-line; }
+#plan-paragraphs label {
+  display: flex;
+  align-items: flex-start;
+  gap: .875rem;
+  min-height: 2.75rem;
+  padding: .625rem .5rem;
+  margin-inline: -.5rem;
+  border-radius: .5rem;
+  cursor: pointer;
+}
+#plan-paragraphs input[type=checkbox] { margin-top: .33rem; }
+#plan-paragraphs del { color: var(--muted); }
+#plan-paragraphs label:has(input:disabled) { cursor: default; }
+#plan-dialog .plan-actions { flex-wrap: wrap; }
+#plan-dialog .plan-footer {
+  border-top: 1px solid var(--line);
+  padding-block: .875rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+#plan-dialog #plan-note { margin: 0; font-variant-numeric: tabular-nums; }
+.plan-footer .plan-actions { margin-inline-start: auto; }
+#plan-dialog #plan-apply { margin-inline-start: auto; }
+@media (hover: hover) {
+  #plan-paragraphs label:has(input:enabled):hover, .plan-page-nav button:enabled:hover { background: var(--soft); }
+  .plan-views button:hover { color: var(--accent); }
+}
+@media (max-width: 42rem), (max-height: 34rem) {
+  #plan-dialog {
+    --gutter: 1rem;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #plan-dialog .setup-head { padding-top: .5rem; }
+  .plan-controls { padding-block: .5rem; gap: .375rem; }
+  #plan-dialog .plan-footer { padding-block: .625rem; gap: .375rem; }
+  .plan-footer .plan-actions { flex: 1 1 18rem; gap: .5rem; }
+  #plan-dialog :is(#plan-hint, #plan-message, #plan-note) { font-size: .875rem; }
+}
+@media (max-width: 32rem) {
+  #plan-mode, .plan-page-nav { width: 100%; }
+  .plan-page-nav { justify-content: space-between; gap: .25rem; }
+  .plan-views button, #plan-dialog .text-button { font-size: .875rem; }
+  .plan-tools { padding-block: .25rem; }
+  #plan-dialog #plan-apply { padding-inline: 1rem; }
+}
+@media (max-height: 28rem) and (min-width: 34rem) {
+  #plan-dialog .setup-head { padding-top: 0; }
+  #plan-dialog .plan-controls, #plan-dialog .plan-footer { padding-block: .25rem; }
+  .plan-footer .plan-actions { flex: 0 1 auto; }
+}
+@media (max-height: 21rem), (max-width: 19rem), (max-height: 28rem) and (max-width: 34rem) {
+  #plan-dialog[open] { display: block; overflow: auto; }
+  #plan-scroll { overflow: visible; }
+  #plan-dialog .plan-footer { position: sticky; bottom: 0; background: var(--surface); }
+  .plan-page-nav { flex-wrap: wrap; }
+}
