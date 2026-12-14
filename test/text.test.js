@@ -54,6 +54,16 @@ test('a regular two-column page reads down each column', () => {
   assert.equal(readPdfItems(items, 600), 'A heading that crosses the gutter\nLeft 1\nLeft 2\nLeft 3\nRight 1\nRight 2\nRight 3');
 });
 
+test('a verified footer in the middle of two-column output keeps stable PDF offsets', () => {
+  const items = [span('A', 45, 710), span('D', 325, 710), span('B', 45, 690), span('E', 325, 690),
+    span('C', 45, 670), span('F', 325, 670), span('17', 215, 32, 24)];
+  const info = {};
+  const text = readPdfItems(items, 600, [], info);
+  assert.equal(text, 'A\nB\nC\n17\nD\nE\nF');
+  assert.deepEqual(marginRanges(text, [{ delta: 1, text: 'Заголовок\nСтраница\n18' }], info.footer), [[6, 8]]);
+  assert.deepEqual(marginRanges(text, [], info.footer), []);
+});
+
 test('nearby text fragments and single-column pages preserve word boundaries', () => {
   const items = [span('скор', 45, 760, 18), span('ость', 63, 760, 19), span('чтения', 87, 760, 28), span('English', 45, 745)];
   assert.equal(readPdfItems(items, 600), 'скорость чтения\nEnglish');

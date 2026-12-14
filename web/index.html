@@ -118,6 +118,49 @@
       <button type="button" id="remove-confirm" class="file-button">Убрать копию</button>
     </form>
   </dialog>
+  <dialog id="science-dialog" aria-labelledby="science-title">
+    <div class="setup-head">
+      <h2 id="science-title">Научный текст</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть без применения" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    </div>
+    <div id="science-scroll">
+      <p id="science-status" role="status"></p>
+      <progress id="science-progress" aria-label="Анализ страниц"></progress>
+      <div id="science-options" hidden>
+        <div class="science-lead">
+          <p id="science-summary" role="status"></p>
+          <p id="science-excerpt"></p>
+        </div>
+        <section aria-labelledby="science-range">
+          <h3 id="science-range">Что читать</h3>
+          <p id="science-note"></p>
+          <label class="plan-check"><input id="science-intro" type="checkbox">Начать после «Введения»<span></span></label>
+          <label class="plan-check"><input id="science-references" type="checkbox">Читать до списка литературы<span></span></label>
+          <label class="plan-check"><input id="science-chapters" type="checkbox">Пропускать списки литературы между главами<span></span></label>
+        </section>
+        <section aria-labelledby="science-format">
+          <h3 id="science-format">Подготовка текста</h3>
+          <label class="plan-check"><input id="science-joins" type="checkbox">Соединять слова с переносом<span></span></label>
+          <label class="plan-check"><input id="science-abstracts" type="checkbox">Пропускать английские аннотации<span></span></label>
+          <label class="plan-check"><input id="science-captions" type="checkbox">Пропускать подписи к рисункам</label>
+          <label class="plan-check"><input id="science-headers" type="checkbox">Пропускать колонтитулы и номера страниц</label>
+          <label class="plan-field">Ссылки и скобки
+            <select id="science-brackets">
+              <option value="sources">Пропускать ссылки</option>
+              <option value="all">Пропускать всё в скобках</option>
+              <option value="keep">Читать полностью</option>
+            </select>
+          </label>
+          <p id="science-hint"></p>
+        </section>
+      </div>
+      <button type="button" class="text-button" id="science-disable" hidden>Отключить профиль</button>
+    </div>
+    <div class="science-actions" hidden>
+      <button type="button" class="paste-button" id="science-preview">Проверить текст</button>
+      <button type="button" class="file-button" id="science-apply">Применить</button>
+    </div>
+  </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-title">
     <div class="setup-head">
       <h2 id="plan-title">Выбор фрагментов</h2>
@@ -141,11 +184,13 @@
     </div>
     <div id="plan-scroll">
       <div class="plan-tools">
+        <button type="button" class="text-button" id="plan-profile" hidden>Настроить профиль</button>
         <button type="button" class="text-button" id="plan-intro">Начать после введения</button>
         <button type="button" class="text-button" id="plan-filters" aria-expanded="false" aria-controls="plan-options">Фильтры</button>
       </div>
       <div id="plan-options" hidden>
-        <label class="plan-field">Текст в круглых скобках
+        <button type="button" class="text-button" id="plan-science">Научный текст</button>
+        <label class="plan-field">Ссылки и скобки
           <select id="plan-brackets">
             <option value="keep">Читать полностью</option>
             <option value="sources">Пропускать ссылки</option>

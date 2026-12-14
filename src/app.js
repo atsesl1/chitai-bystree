@@ -33,13 +33,14 @@ const player = createPlayer(reader, {
     bookmark?.savePosition(next);
     recent.progress(activeId, next);
   },
-  onPrepare: page => preparation.open(page),
+  onPrepare: (page, science) => preparation.open(page, science),
   onSpeed(speed) {
     try { localStorage.setItem(speedKey, speed); } catch {}
   },
 });
 const preparation = createPreparation((source, plan, restart) => {
-  const anchor = restart || !position ? null : { ...position, finished: false };
+  const atStart = plan.science?.intro && position?.page === 1 && position.word === 0 && !position.offset;
+  const anchor = restart || atStart || !position ? null : { ...position, finished: false };
   bookmark?.setPlan(plan, anchor);
   void player.setSource(source, anchor);
   focusPlayer();

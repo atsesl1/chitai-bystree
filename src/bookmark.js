@@ -17,6 +17,18 @@ function validRanges(map, count) {
       pair[0] < pair[1] && (!i || ranges[i - 1][1] <= pair[0])));
 }
 
+function validScience(profile, count) {
+  const point = p => p === null || (pageNumber(p?.page, count) && offset(p.offset));
+  const ranges = map => map === null || validRanges(map, count);
+  const { totals } = profile;
+  return point(profile.intro) && point(profile.references) && ranges(profile.abstracts) && ranges(profile.joins) &&
+    (profile.chapters == null || ranges(profile.chapters)) &&
+    (totals == null || (Array.isArray(totals) && totals.length === count + 1 && totals[0] === 0 &&
+      totals.every((value, i) => offset(value) && (!i || totals[i - 1] <= value)))) &&
+    ['keep', 'sources', 'all'].includes(profile.before?.brackets) &&
+    typeof profile.before.captions === 'boolean' && typeof profile.before.headers === 'boolean';
+}
+
 function validPlan(plan, count) {
   return plan && ['book', 'fragments'].includes(plan.mode) && pageNumber(plan.startPage, count) &&
     offset(plan.startOffset) && ['keep', 'sources', 'all'].includes(plan.brackets) &&
@@ -36,6 +48,7 @@ export function openBookmark(id, count, storage, onWriteError) {
     try { record = JSON.parse(raw); } catch { /* A damaged entry affects only this book. */ }
     if (validPlan(record?.plan, count)) {
       plan = { ...newPlan(), ...record.plan };
+      if (plan.science != null && !validScience(plan.science, count)) plan.science = null;
       const p = record.position;
       if (p && pageNumber(p.page, count) && offset(p.word) && typeof p.finished === 'boolean') position = p;
     }

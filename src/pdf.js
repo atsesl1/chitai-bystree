@@ -19,7 +19,7 @@ export function openPdf(name, buffer, knownId) {
           const captions = [];
           const info = {};
           const text = await readPdfPage(page, captions, info);
-          return { text, captions, title: info.title };
+          return { text, captions, title: info.title, footer: info.footer };
         }).catch(error => {
           pages.delete(number);
           throw error;
@@ -35,7 +35,7 @@ export function openPdf(name, buffer, knownId) {
         const neighbours = await Promise.all([-4, -2, -1, 1, 2, 4]
           .filter(delta => number + delta > 0 && number + delta <= pdf.numPages)
           .map(async delta => ({ delta, text: (await readLayout(number + delta).catch(() => null))?.text ?? '' })));
-        layout.headers = marginRanges(layout.text, neighbours);
+        layout.headers = marginRanges(layout.text, neighbours, layout.footer);
       }
       return layout;
     }

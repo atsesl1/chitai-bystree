@@ -18,7 +18,7 @@
 #plan-dialog > * { padding-inline: var(--gutter); }
 #plan-dialog .setup-head { padding-top: 1.25rem; margin: 0; }
 #plan-title { margin: 0; font-size: 1.375rem; line-height: 1.2; text-wrap: balance; }
-#plan-dialog :is(select, input[type=number], textarea) {
+#plan-dialog :is(select, input[type=number], textarea), #science-brackets {
   border-radius: .55rem;
   border: 1px solid var(--muted);
   padding: .5rem;
@@ -82,7 +82,7 @@
 #plan-options { margin-bottom: 1rem; }
 .plan-field { gap: .5rem; margin-bottom: .5rem; }
 .plan-check { min-height: 2.75rem; padding-block: .375rem; cursor: pointer; }
-#plan-dialog input[type=checkbox] {
+#plan-dialog input[type=checkbox], #science-dialog input[type=checkbox] {
   width: 1.125rem;
   height: 1.125rem;
   margin: 0;
@@ -151,19 +151,58 @@
 #plan-dialog #plan-note { margin: 0; font-variant-numeric: tabular-nums; }
 .plan-footer .plan-actions { margin-inline-start: auto; }
 #plan-dialog #plan-apply { margin-inline-start: auto; }
+#science-dialog {
+  --gutter: 1.75rem;
+  width: min(34rem, 100% - 2rem);
+  padding: 0;
+  overflow: hidden;
+}
+#science-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+#science-dialog .setup-head { padding: 1rem var(--gutter) .625rem; margin: 0; }
+#science-scroll { padding: 0 var(--gutter) 1rem; overflow: auto; overscroll-behavior: contain; scroll-padding: .5rem; }
+#science-progress { width: 100%; margin-top: 1rem; }
+.science-lead { padding-bottom: 1rem; border-bottom: 1px solid var(--line); margin: .25rem 0 1rem; }
+#science-summary { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+#science-excerpt { font: 1.125rem/1.45 var(--serif); overflow-wrap: anywhere; text-wrap: pretty; margin-top: .375rem; }
+#science-dialog h3 { font-size: 1rem; line-height: 1.35; margin-bottom: .375rem; }
+#science-dialog section + section { margin-top: .5rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+#science-dialog .plan-check { line-height: 1.35; }
+#science-dialog .plan-check span { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#science-dialog .plan-field { margin-top: .5rem; }
+#science-dialog .plan-check span, #science-hint, #science-note { font-size: .9375rem; color: var(--muted); line-height: 1.4; }
+#science-note:empty { display: none; }
+#science-disable { margin: .625rem 0 -.5rem -.5rem; }
+.science-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .75rem;
+  padding: .875rem var(--gutter);
+  border-top: 1px solid var(--line);
+}
 @media (hover: hover) {
+  #science-dialog .plan-check:hover { color: var(--accent); }
   #plan-paragraphs label:has(input:enabled):hover, .plan-page-nav button:enabled:hover { background: var(--soft); }
   .plan-views button:hover { color: var(--accent); }
 }
 @media (max-width: 42rem), (max-height: 34rem) {
-  #plan-dialog {
+  #plan-dialog, #science-dialog {
     --gutter: 1rem;
+    max-height: 100dvh;
     width: 100%;
     height: 100dvh;
     border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   #plan-dialog .setup-head { padding-top: .5rem; }
+  #science-dialog .setup-head { padding-block: .5rem; }
+  .science-actions { gap: .5rem; padding-block: .75rem; }
+  .science-actions button { padding-inline: .5rem; flex: 1 0 auto; max-width: 100%; }
+  #science-brackets { width: 100%; }
   .plan-controls { padding-block: .5rem; gap: .375rem; }
   #plan-dialog .plan-footer { padding-block: .625rem; gap: .375rem; }
   .plan-footer .plan-actions { flex: 1 1 18rem; gap: .5rem; }

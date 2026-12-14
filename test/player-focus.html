@@ -124,6 +124,12 @@
     check(modal.open && word.textContent === 'Перед', 'Кнопка продолжения должна открыть чтение');
     tap.click();
     settings.click();
+    const wrapped = 'Научное иссле-\nдование важно.';
+    const science = { ...newPlan(), science: { joins: { 1: [[wrapped.indexOf('-'), wrapped.indexOf('дование')]] } } };
+    const article = plannedSource({ count: 1, getLayout: async () => ({ text: wrapped }) }, science);
+    await player.setSource(article, { page: 1, word: 2, offset: wrapped.indexOf('дование'), finished: false });
+    check(word.textContent === 'исследование' && position.offset === wrapped.indexOf('иссле'),
+      'Закладка на второй части переноса должна открыть целое слово');
     await player.setSource({ title: 'Вставленный текст', count: 1, getPage: async () => 'Новый текст' });
     check(context.hidden && play.textContent === 'Читать', 'Вставленный текст унаследовал закладку');
     root.style.width = '280px';

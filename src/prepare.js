@@ -1,6 +1,8 @@
 import { element } from './dom.js';
 import { remainingTime } from './player.js';
-import { introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
+import { bookStart, introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
+import { endsAfter } from './science.js';
+import { openScience, updateScienceTotals } from './science-ui.js';
 import { wordsFrom } from './text.js';
 
 // PDF lines often wrap in mid-sentence. Keep the original offsets for precise edits.
@@ -70,7 +72,8 @@ export function createPreparation(apply, speed = () => 250) {
     const visible = preparedRanges(layout, page, draft);
     const allowed = preparedRanges(layout, page, {
       ...draft, mode: 'book', omit: {},
-      ...(fragments ? { startPage: 1, startOffset: 0 } : {}),
+      ...(fragments ? { startPage: 1, startOffset: 0,
+        science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null, chapters: null } } : {}),
     });
     blocks.forEach(([start, end], i) => {
       const [check, body] = paragraphs.children[i].children;
@@ -115,7 +118,9 @@ export function createPreparation(apply, speed = () => 250) {
     get('brackets').value = draft.brackets;
     get('captions').checked = draft.captions;
     get('headers').checked = !!draft.headers;
-    get('intro').hidden = fragments;
+    get('science').hidden = !!draft.science;
+    get('profile').hidden = !draft.science;
+    get('intro').hidden = fragments || !!draft.science;
     get('intro').disabled = !layout;
     get('start').hidden = fragments;
     get('add').hidden = !fragments;
@@ -144,7 +149,7 @@ export function createPreparation(apply, speed = () => 250) {
       if (selected) void estimateSelection(selected);
       else get('note').textContent = 'Выберите хотя бы один фрагмент.';
     } else {
-      const start = `Начало на стр. ${draft.startPage}`;
+      const start = `Начало на стр. ${bookStart(draft).page}`;
       const duration = remainingTime(wordsFrom(result).length, speed());
       get('note').textContent = result ? `${start} · Стр. ${page} ≈ ${duration}` : start;
     }
@@ -186,6 +191,7 @@ export function createPreparation(apply, speed = () => 250) {
     stopSearch();
     history.push({ plan: structuredClone(draft), restart });
     change();
+    if (draft.science) delete draft.science.totals;
     restart ||= fromStart;
     render();
   }
@@ -210,10 +216,15 @@ export function createPreparation(apply, speed = () => 250) {
     get('options').hidden = !get('options').hidden;
     get('filters').setAttribute('aria-expanded', String(!get('options').hidden));
   };
-  get('start').onclick = () => edit(() => {
-    draft.startPage = page;
-    draft.startOffset = selection[0];
-  }, true);
+  function chooseStart(number, offset) {
+    draft.startPage = number;
+    draft.startOffset = offset;
+    if (draft.science) {
+      draft.science.intro = null;
+      if (!endsAfter(draft.science.references, number, offset)) draft.science.references = null;
+    }
+  }
+  get('start').onclick = () => edit(() => chooseStart(page, selection[0]), true);
   get('intro').onclick = async () => {
     if (search) return stopSearch();
     const current = search = Symbol();
@@ -225,7 +236,7 @@ export function createPreparation(apply, speed = () => 250) {
         if (current !== search || !dialog.open) return;
         const offset = introEnd(text);
         if (offset < 0) continue;
-        edit(() => { draft.startPage = n; draft.startOffset = offset; }, true);
+        edit(() => chooseStart(n, offset), true);
         view = 'blocks';
         await showPage(n);
         if (layout && page === n && draft.startPage === n) {
@@ -257,13 +268,35 @@ export function createPreparation(apply, speed = () => 250) {
     render();
   };
   get('reset').onclick = () => edit(() => { draft = newPlan(); }, true);
-  get('apply').onclick = () => {
-    dialog.close();
+  function commit() {
+    updateScienceTotals(pdf, draft);
+    if (draft.science?.totals?.at(-1) === 0) {
+      message.textContent = 'Для чтения не осталось слов. Измените выделение или фильтры.';
+      get('scroll').scrollTop = 0;
+      return;
+    }
+    if (dialog.open) dialog.close();
     if (!restart && JSON.stringify(saved) === JSON.stringify(draft)) return;
     restart ||= saved.mode !== draft.mode;
     saved = draft;
     apply(readingSource(), saved, restart);
-  };
+  }
+  get('apply').onclick = commit;
+  async function configureScience() {
+    stopSearch();
+    const source = pdf;
+    const result = await openScience(source, draft, speed());
+    if (!result || source !== pdf) return;
+    history.push({ plan: structuredClone(draft), restart });
+    draft = result.plan;
+    if (!result.previewPage && !dialog.open) return commit();
+    view = 'preview';
+    get('options').hidden = true;
+    get('filters').setAttribute('aria-expanded', 'false');
+    if (!dialog.open) dialog.showModal();
+    await showPage(result.previewPage ?? page);
+  }
+  get('profile').onclick = get('science').onclick = configureScience;
   dialog.addEventListener('close', () => {
     if (!dialog.open) { request++; estimate = null; stopSearch(); }
   });
@@ -273,6 +306,7 @@ export function createPreparation(apply, speed = () => 250) {
       request++;
       estimate = null;
       stopSearch();
+      document.getElementById('science-dialog').close();
       if (dialog.open) dialog.close();
       pdf = source;
       saved = plan;
@@ -284,7 +318,7 @@ export function createPreparation(apply, speed = () => 250) {
       get('result').textContent = '';
       return readingSource();
     },
-    open(currentPage) {
+    open(currentPage, scientific = false) {
       if (!pdf) return;
       draft = structuredClone(saved);
       history = [];
@@ -294,6 +328,7 @@ export function createPreparation(apply, speed = () => 250) {
       get('page').max = pdf.count;
       get('options').hidden = true;
       get('filters').setAttribute('aria-expanded', 'false');
+      if (scientific) return configureScience();
       dialog.showModal();
       void showPage(currentPage);
     },

@@ -33,6 +33,9 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
   const pagePicker = element('label', 'page-picker', 'Стр.');
   pagePicker.append(pageInput, pageCount);
   const prepare = onPrepare && element('button', 'prepare-button', 'Выбрать фрагменты', { type: 'button' });
+  const science = onPrepare && element('button', 'player-button science-button', 'Научный текст', {
+    type: 'button', 'aria-haspopup': 'dialog',
+  });
   const heading = element('div', 'player-heading');
   const expand = element('button', 'title-toggle', '', { type: 'button', 'aria-label': 'Показать полное название', 'aria-expanded': 'false' });
   function showTitle(name) {
@@ -48,6 +51,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
   };
   if (prepare) {
     prepare.addEventListener('click', () => { pause(); onPrepare(page); });
+    science.onclick = () => { pause(); onPrepare(page, true); };
   }
   heading.append(title, expand);
 
@@ -86,6 +90,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
   speedField.append(speedHeader, speedInput);
   const controls = element('div', 'player-controls');
   controls.append(play, phrase);
+  if (science) controls.append(science);
   const toolbar = element('div', 'player-toolbar');
   toolbar.append(pagePicker);
   if (prepare) toolbar.append(prepare);
@@ -126,13 +131,14 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
   function progressInfo() {
     if (!words.length) return { fraction: 0 };
     const first = source.firstPage ?? 1;
+    const last = source.lastPage ?? source.count;
     const selected = pageData.total !== undefined;
     const current = selected ? pageData.before + index : index;
     const count = selected ? pageData.total : words.length;
     const fraction = finished ? 1 : selected ? current / count :
-      (page - first + index / count) / (source.count - first + 1);
-    const remainingWords = finished ? 0 : count - current + (selected ? 0 : (source.count - page) * (pageData.typical ?? count));
-    return { current, count, fraction, remainingWords, perPage: !selected && source.count > 1 };
+      (page - first + index / count) / (last - first + 1);
+    const remainingWords = finished ? 0 : count - current + (selected ? 0 : (last - page) * (pageData.typical ?? count));
+    return { current, count, fraction, remainingWords, perPage: !selected && last > first };
   }
 
   function render() {
@@ -156,7 +162,10 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
     phrase.hidden = !index && page === (source?.firstPage ?? 1) || finished;
     back.disabled = loading || !words.length || (page === (source?.firstPage ?? 1) && index === 0);
     pagePicker.hidden = !source?.pdf;
-    if (prepare) prepare.hidden = !source?.pdf;
+    if (prepare) {
+      science.hidden = prepare.hidden = !source?.pdf;
+      science.setAttribute('aria-pressed', String(!!source?.scientific));
+    }
     if (document.activeElement !== pageInput && pageInput.getRootNode().activeElement !== pageInput) {
       pageInput.value = String(page);
     }
@@ -299,10 +308,11 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
         }
         const samePage = restore?.page === number;
         const anchored = samePage && offsets && Number.isSafeInteger(restore.offset) && restore.offset >= 0;
-        const position = anchored ? offsets.findIndex(offset => offset >= restore.offset)
+        const joined = anchored ? data.continuations?.get(restore.offset) : undefined;
+        const position = anchored ? joined ?? offsets.findIndex(offset => offset >= restore.offset)
           : samePage ? Math.min(restore.word, tokens.length - 1) : 0;
         if (position === -1) continue;
-        const moved = restore && (!samePage || (anchored && offsets[position] !== restore.offset));
+        const moved = restore && (!samePage || (anchored && joined === undefined && offsets[position] !== restore.offset));
         loading = false;
         usePage(number, data, position);
         finished = Boolean(restore?.finished && !moved && index === tokens.length - 1);
@@ -310,6 +320,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, onPrepare,
         else if (restore || restarted) {
           showBookmarkContext();
           if (restarted) describe('Закладка за пределами выбранного текста. Открыто начало подборки.');
+          else if (moved && source.scientific && !index && data.before === 0) describe('Открыто начало подготовленного текста.');
           else if (moved) describe('Слово закладки исключено. Открыто следующее доступное слово.');
           else describe();
         }

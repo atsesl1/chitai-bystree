@@ -66,10 +66,10 @@ export function readPdfItems(items, pageWidth, captions, info) {
     if (row.left.length) left.push({ y: row.y, spans: row.left });
     if (row.right.length) right.push({ y: row.y, spans: row.right });
   }
-  return joinLines([...lines, ...left, ...right], captions);
+  return joinLines([...lines, ...left, ...right], captions, info, rows.at(-1).y);
 }
 
-function joinLines(rows, captions, info) {
+function joinLines(rows, captions, info, bottom) {
   let text = '';
   const lines = rows.map(({ y, spans }) => {
     if (text) text += '\n';
@@ -78,7 +78,12 @@ function joinLines(rows, captions, info) {
     text += value;
     return { y, height: spans[0].height, start, end: text.length, value };
   });
-  if (info) info.title = pageTitle(lines);
+  if (info && bottom === undefined) info.title = pageTitle(lines);
+  if (info && bottom !== undefined) {
+    // Two-column ordering can place a centered footer between columns. Keep the original text offsets.
+    const footer = lines.filter(line => line.y === bottom);
+    if (footer.length === 1 && /^\d{1,4}$/.test(footer[0].value)) info.footer = [footer[0].start, footer[0].end];
+  }
   if (!captions) return text;
   const heights = lines.map(line => line.height).sort((a, b) => a - b);
   const bodyHeight = heights[Math.floor(heights.length / 2)];
@@ -120,14 +125,14 @@ function pageTitle(lines) {
 }
 
 // Exclude only matching margins. A bare year or a number within the text isn't a page label.
-export function marginRanges(text, neighbours) {
+export function marginRanges(text, neighbours, footer) {
   const lines = text.split('\n');
   if (lines.length < 3) return [];
   const ranges = [];
-  const last = lines.at(-1);
+  const last = footer ? text.slice(...footer) : lines.at(-1);
   const nearby = neighbours.map(({ delta, text }) => ({ delta, rows: text.split('\n') }));
   if (/^\d{1,4}$/.test(last) && nearby.some(({ delta, rows }) =>
-    rows.at(-1) === String(Number(last) + delta))) ranges.push([text.length - last.length, text.length]);
+    rows.at(-1) === String(Number(last) + delta))) ranges.push(footer ?? [text.length - last.length, text.length]);
   let end = 0;
   for (let i = 0; i < Math.min(3, lines.length - 2); i++) {
     if (!lines[i] || lines[i].length > 100) break;
