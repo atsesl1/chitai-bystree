@@ -6,10 +6,26 @@ import { marginRanges, readPdfItems, readPdfPage } from '../src/pdf-text.js';
 test('Cyrillic, punctuation and combined Unicode characters stay intact', () => {
   assert.deepEqual(wordsFrom('  Ско\u00adрость.\n Hello! '), ['Скорость.', 'Hello!']);
   assert.deepEqual(focusWord('«и\u0306»'), ['«', 'и\u0306', '»']);
-  assert.deepEqual(focusWord('«чтение»'), ['«ч', 'т', 'ение»']);
+  assert.deepEqual(focusWord('«чтение»'), ['«чте', 'н', 'ие»']);
   assert.equal(clampSpeed(undefined), 250);
   assert.equal(clampSpeed(825), 800);
   assert.equal(clampSpeed(82), 100);
+});
+
+test('focus stays on a middle grapheme, with a consistent tie break and no lost punctuation', () => {
+  assert.deepEqual(focusWord('скорочтение'), ['скоро', 'ч', 'тение']);
+  assert.deepEqual(focusWord('слово'), ['сл', 'о', 'во']);
+  assert.deepEqual(focusWord('чтение'), ['чте', 'н', 'ие']);
+  assert.deepEqual(focusWord('по-русски'), ['по-р', 'у', 'сски']);
+  assert.deepEqual(focusWord('12,34'), ['12,', '3', '4']);
+  assert.deepEqual(focusWord('я.'), ['', 'я', '.']);
+  assert.deepEqual(focusWord('...'), ['.', '.', '.']);
+  assert.deepEqual(focusWord(''), ['', '', '']);
+  for (const token of ['дневное', 'программирование', 'осведомлённость', '«внимание»,', 'биосфера', 'чтение!']) {
+    const parts = focusWord(token);
+    assert.equal(parts.join(''), token);
+    assert.ok(Math.abs(parts[0].length - parts[2].length) <= 1, token);
+  }
 });
 
 const span = (str, x, y, width = 150) => ({ str, transform: [12, 0, 0, 12, x, y], height: 12, width });

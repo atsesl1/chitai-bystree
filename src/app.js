@@ -205,7 +205,8 @@ get('prefs-done').onclick = () => prefs.close();
 get('prefs-play').onclick = () => { prefs.close(); player.play(); };
 for (const key of ['theme', 'font-size', 'tint', 'guide']) {
   const field = get(key);
-  const preference = 'chitai:' + key;
+  // Start with the new centered guide visible, then remember the reader's choice.
+  const preference = key === 'guide' ? 'chitai:guide:v2' : 'chitai:' + key;
   const root = document.documentElement;
   function apply() {
     if (key === 'theme') {

@@ -19,9 +19,15 @@
   const check = (value, message) => { if (!value) throw Error(message); };
   function checkGuide() {
     const letter = word.querySelector('.word-focus').getBoundingClientRect();
-    const upper = parseFloat(getComputedStyle(modal, '::before').height);
-    const lower = parseFloat(getComputedStyle(modal, '::after').height);
+    const left = word.querySelector('.word-left').getBoundingClientRect().left;
+    const right = word.querySelector('.word-right').getBoundingClientRect().right;
+    const lines = ['::before', '::after'].map(pseudo => getComputedStyle(modal, pseudo));
+    const [upper, lower] = lines.map(line => parseFloat(line.height));
+    check(lines.every(line => line.visibility === 'visible' && line.width === '1px'
+      && Math.abs(parseFloat(line.left) + .5 - innerWidth / 2) < 1), 'Линия не видна по центру');
     check(Math.abs(letter.x + letter.width / 2 - innerWidth / 2) < 1, 'Буква сместилась с центра');
+    check(Math.abs((left + right) / 2 - innerWidth / 2) <= letter.width / 2 + 1, 'Слово сместилось с центра');
+    check(left >= 0 && right <= innerWidth, 'Слово обрезано');
     check(upper > 0 && upper < letter.top && lower > 0 && innerHeight - lower > letter.bottom,
       'Направляющая отсутствует или проходит поверх слова');
   }
@@ -33,6 +39,14 @@
     throw Error('Ожидание истекло');
   };
   try {
+    for (const token of ['скорочтение', 'программирование', 'сельскохозяйственной']) {
+      await player.setSource({ title: 'Центровка', count: 1, getPage: async () => token });
+      player.play();
+      checkGuide();
+      tap.click();
+      checkGuide();
+      settings.click();
+    }
     let deliverPage;
     await player.setSource({
       count: 2, pdf: true, title: 'Две страницы',

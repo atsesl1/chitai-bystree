@@ -23,9 +23,14 @@ export function pageTokens(text) {
 
 export function focusWord(word) {
   const letters = Array.from(graphemes.segment(word), ({ segment }) => segment);
-  const start = letters.findIndex(letter => wordCharacter.test(letter));
-  const end = letters.findLastIndex(letter => wordCharacter.test(letter));
-  const index = start < 0 ? 0 : start + Math.floor((end - start) / 3);
+  // Center the whole token, including quotes. Keep the guide on one letter or digit.
+  const middle = (letters.length - 1) / 2;
+  let index = Math.ceil(middle);
+  for (let i = Math.floor(middle); i >= 0; i--) {
+    const right = letters.length - 1 - i;
+    if (wordCharacter.test(letters[right])) { index = right; break; }
+    if (wordCharacter.test(letters[i])) { index = i; break; }
+  }
   return [
     letters.slice(0, index).join(''),
     letters[index] ?? '',
