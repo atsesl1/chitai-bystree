@@ -17,7 +17,7 @@ function openReader() {
     const content = result?.content;
     if (content) {
       for (const block of content.querySelectorAll('p, h1, h2, h3, h4, li, blockquote, pre, br, td')) {
-        block.after('\n');
+        block.after(block.matches('br, td') ? '\n' : '\n\n');
       }
       text = content.textContent.trim();
       title = result.title;

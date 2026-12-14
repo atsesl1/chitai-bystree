@@ -1,4 +1,4 @@
-import { wordsFrom } from './text.js';
+import { pageTokens, wordsFrom } from './text.js';
 
 export function newPlan() {
   return { mode: 'book', startPage: 1, startOffset: 0, include: {}, omit: {}, brackets: 'keep', captions: false, headers: false, science: null };
@@ -163,7 +163,7 @@ export function plannedSource(pdf, plan) {
     const offsets = [];
     const continuations = new Map();
     const content = await getPage(page, offsets, continuations);
-    return { tokens: /[\p{L}\p{N}]/u.test(content) ? wordsFrom(content) : [], offsets, continuations };
+    return { ...pageTokens(content), offsets, continuations };
   }
 
   // Sample the body once, so a sparse title page doesn't set the pace for a long book.

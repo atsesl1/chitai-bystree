@@ -77,6 +77,25 @@
     const tokens = Array.from({ length: 25 }, (_, i) => 'слово' + (i + 1));
     const book = { count: 1, title: 'Закладка', pdf: true, getPage: async () => tokens.join(' ') };
     const context = root.querySelector('.bookmark-context');
+    await player.setSource(book, { page: 1, word: 12, finished: false });
+    const rhythm = mode => root.querySelector('.rhythm-picker input[value="' + mode + '"]');
+    const sample = root.querySelector('.rhythm-preview');
+    check(rhythm('adaptive').checked, 'Ожидался адаптивный ритм');
+    const saved = position;
+    sample.click();
+    const firstSample = word.textContent;
+    await until(() => word.textContent !== firstSample);
+    check(!modal.open && saved === position, 'Проба ритма затронула закладку');
+    rhythm('science').click();
+    check(word.textContent === tokens[12] && saved === position, 'Смена ритма не вернула слово книги');
+    sample.click();
+    player.play();
+    check(modal.open && word.textContent === tokens[12], 'Чтение запущено с пробного слова');
+    tap.click();
+    await new Promise(resolve => setTimeout(resolve, 220));
+    check(word.textContent === tokens[12] && saved === position, 'Проба ритма продолжилась поверх паузы');
+    settings.click();
+    rhythm('adaptive').click();
     for (const index of [0, 12, 24]) {
       await player.setSource(book, { page: 1, word: index, finished: false });
       check(context.open && !context.hidden && !modal.open, 'Закладка должна ожидать явного продолжения');

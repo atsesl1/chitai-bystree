@@ -15,6 +15,7 @@ const importStatus = get('import-status');
 const dropZone = get('drop-zone');
 const setup = get('setup-dialog');
 const speedKey = 'reading-speed';
+const rhythmKey = 'chitai:rhythm';
 let bookmark;
 let activeId;
 let currentImport;
@@ -23,9 +24,17 @@ let restoring;
 let position;
 let pdf;
 let savedSpeed;
-try { savedSpeed = localStorage.getItem(speedKey); } catch {}
+let savedRhythm;
+try {
+  savedSpeed = localStorage.getItem(speedKey);
+  savedRhythm = localStorage.getItem(rhythmKey);
+} catch {}
 const player = createPlayer(reader, {
   speed: savedSpeed,
+  rhythm: savedRhythm,
+  onRhythm(value) {
+    try { localStorage.setItem(rhythmKey, value); } catch {}
+  },
   slot: get('preview-slot'),
   onSettings: openSettings,
   onPosition(next) {
@@ -189,6 +198,7 @@ function openSettings() {
   get('prefs-play').hidden = !player.ready;
   get('prefs-play').textContent = reader.querySelector('.play-button').textContent;
   prefs.showModal();
+  get('prefs-body').scrollTop = 0;
 }
 get('prefs-open').onclick = openSettings;
 get('prefs-done').onclick = () => prefs.close();

@@ -124,8 +124,46 @@ textarea,select { color: var(--ink); background: var(--paper); border: 1px solid
 textarea { display: block; width: 100%; margin-top: .5rem; resize: vertical; }
 .pref-row { flex-wrap: wrap; min-height: 3.4rem; gap: .25rem; padding-block: .35rem; }
 .pref-row input { width: 1.375rem; height: 1.375rem; }
-#preview-slot { margin-bottom: .75rem; }
-#preview-slot .speed-field { margin-top: 1rem; }
+#prefs {
+  --inset: clamp(1.125rem, 4vw, 1.75rem);
+  width: min(32rem, 100% - 1.5rem);
+  padding: 0;
+  overflow: hidden;
+}
+#prefs[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+#prefs .setup-head { padding: .875rem var(--inset) .75rem; margin: 0; }
+#prefs-body { padding-inline: var(--inset); overflow: auto; overscroll-behavior: contain; scroll-padding-block: .375rem; }
+#preview-slot { padding-bottom: .875rem; border-bottom: 1px solid var(--line); margin-bottom: .5rem; }
+#preview-slot .reading-stage { height: clamp(6.5rem, 15dvh, 9.5rem); }
+#preview-slot .speed-field { margin-top: .875rem; }
+.prefs-help { margin-bottom: .375rem; color: var(--muted); font-size: .9375rem; }
+.prefs-help summary { padding-block: .625rem; min-height: 2.75rem; cursor: pointer; color: var(--accent); font-weight: 600; }
+.prefs-help p { margin-bottom: .625rem; }
+#prefs .actions { padding: .875rem var(--inset); border-top: 1px solid var(--line); }
+@media (max-width: 32rem), (max-height: 34rem) {
+  #prefs {
+    --inset: 1rem;
+    width: 100%; max-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+  }
+  #prefs[open] { height: 100dvh; }
+  #prefs .setup-head { padding-block: .5rem; }
+  #prefs .actions { padding-block: .75rem; }
+  #prefs .actions button { flex: 1 1 auto; }
+}
+@media (min-width: 42rem) and (max-height: 34rem) {
+  #preview-slot {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    column-gap: 1.25rem;
+  }
+  #preview-slot .reading-stage { grid-row: span 2; height: auto; min-height: 7rem; }
+  #preview-slot .speed-field { margin-top: 0; }
+}
 @media (hover:hover) {
   .text-button:enabled:hover,.icon-button:hover,.close-button:hover,.recent-open:hover,.paste-button:enabled:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .file-button:hover, #file-button:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); color: var(--on-accent); }

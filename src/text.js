@@ -5,6 +5,22 @@ export function wordsFrom(text) {
   return text.replace(/\u00ad/g, '').trim().match(/\S+/gu) ?? [];
 }
 
+// A single newline in a PDF is usually a wrapped line, not a paragraph break.
+export function pageTokens(text) {
+  if (!wordCharacter.test(text)) return { tokens: [] };
+  const paragraphs = text.split(/\r?\n[^\S\r\n]*\r?\n|\u2029/u);
+  if (paragraphs.length === 1) return { tokens: wordsFrom(text) };
+  const tokens = [];
+  const paragraphEnds = new Set();
+  for (const paragraph of paragraphs) {
+    const words = wordsFrom(paragraph);
+    if (!words.length) continue;
+    if (tokens.length) paragraphEnds.add(tokens.length - 1);
+    for (const word of words) tokens.push(word);
+  }
+  return { tokens, paragraphEnds };
+}
+
 export function focusWord(word) {
   const letters = Array.from(graphemes.segment(word), ({ segment }) => segment);
   const start = letters.findIndex(letter => wordCharacter.test(letter));
