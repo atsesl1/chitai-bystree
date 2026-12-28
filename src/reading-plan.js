@@ -21,6 +21,16 @@ export function mergeRanges(ranges) {
   return merged;
 }
 
+function illustrationPointer(inner) {
+  const ref = /^(?:(?:см\.|see)\s*)?(рис\.|рисунок|табл\.|таблица|figs?\.|figures?|tables?)(.*)$/isu.exec(inner.trim());
+  if (!ref) return false;
+  if (!ref[2]) return /^табл\.$/iu.test(ref[1]);
+  // Only a list of labels, never an observation, measurement or date.
+  return ref[2].split(/[,;–—-]|\s(?:и|and)\s/iu).every(part => /^\d{1,3}(?:\.\d{1,3})*[а-яёa-z]?$/iu.test(part.trim()));
+}
+
+const measurement = /[%°=±]|\d\s*(?:мм|см|кг|нм|мг|мл|м|г\/кг|mm|cm|kg|nm|mg|ml|m|g\/kg)(?!\p{L})/iu;
+
 export function bracketRanges(text, mode, scientific = false) {
   const ranges = [];
   if (mode === 'keep') return ranges;
@@ -29,10 +39,10 @@ export function bracketRanges(text, mode, scientific = false) {
     for (const match of text.matchAll(/\[([^\[\]]{1,600})\]/gu)) {
       const inner = match[1].trim();
       const before = text.slice(Math.max(0, match.index - 55), match.index);
-      const named = /^\p{Lu}[\p{L}\s.,'’…–-]+,\s*(?:18|19|20)\d{2}(?:[a-zа-я]?)(?:$|[;,])/u.test(inner);
+      const named = /^\p{Lu}[\p{L}\s.,'’…–-]+(?:(?:\(\p{Lu}{2,8}\))?,\s*|(?:et\s+al|и\s+др)\.?\s+)(?:18|19|20)\d{2}[a-zа-я]?(?:$|[;,:])/u.test(inner);
       const year = /^(?:18|19|20)\d{2}$/.test(inner) && /\p{Lu}\p{Ll}{2,}\s+$/u.test(before);
       const numeric = /^[1-9]\d{0,2}(?:\s*[,;–—-]\s*[1-9]\d{0,2})*(?:,\s*[сp]\.\s*\d+(?:[–-]\d+)?)?$/iu.test(inner);
-      if (!named && !year && !numeric) continue;
+      if ((!named && !year && !numeric) || measurement.test(inner)) continue;
       if (/(?:[=<>±+*/]|(?:интервал|отрезок|диапазон|массив|вектор)\p{L}*)\s*$/iu.test(before)) continue;
       if (/\p{N}$/u.test(before) || /^\s*(?:%|°|(?:мм|см|кг|нм|мг|мл|м|г)(?!\p{L}))/iu.test(text.slice(match.index + match[0].length))) continue;
       ranges.push([match.index, match.index + match[0].length]);
@@ -47,7 +57,7 @@ export function bracketRanges(text, mode, scientific = false) {
     const citation = scientific
       ? /\p{Lu}[\p{Ll}’'-]+(?:\s+(?:et\s+al\.?|и\s+др\.?|(?:\p{Lu}\.\s*){1,2}))?,?\s*(?:18|19|20)\d{2}(?:[a-zа-я]?)(?=$|[,;:\s])/u.test(inner)
       : /\p{Lu}[\p{L}’'-]+(?:\s+(?:et\s+al\.?|и\s+др\.?))?,?\s+(?:18|19|20)\d{2}(?!\d)/u.test(inner);
-    if (mode === 'all' || (citation && !(scientific && /[%°=±]|\d\s*(?:мм|см|кг|нм|мг|мл|м|г\/кг)(?!\p{L})/iu.test(inner)))) {
+    if (mode === 'all' || (scientific && illustrationPointer(inner)) || (citation && !(scientific && measurement.test(inner)))) {
       ranges.push([start, i + 1]);
     }
   }
@@ -58,6 +68,25 @@ export function bookStart(plan) {
   return plan.science?.intro ?? { page: plan.startPage, offset: plan.startOffset };
 }
 
+// Recognize a single author/year citation broken precisely at a page edge.
+// Store only the two source ranges so the same bookmark works after reopening.
+export function splitCitations(layouts) {
+  const ranges = {};
+  for (let i = 1; i < layouts.length; i++) {
+    const left = layouts[i - 1], right = layouts[i];
+    const end = left.headers?.find(([,b]) => b === left.text.length)?.[0] ?? left.text.length;
+    const start = right.headers?.find(([a]) => !a)?.[1] ?? 0;
+    const head = /\[\p{Lu}[\p{L}’'-]{1,60}\s*$/u.exec(left.text.slice(0, end));
+    if (!head) continue;
+    const tail = /^(?:et al|и др)\.?,?\s+(?:18|19|20)\d{2}[a-zа-я]?\][,.;:]?/iu.exec(right.text.slice(start));
+    if (tail) {
+      (ranges[i] ??= []).push([head.index, head.index + head[0].trimEnd().length]);
+      (ranges[i + 1] ??= []).push([start, start + tail[0].length]);
+    }
+  }
+  return ranges;
+}
+
 export function includesPage(plan, page) {
   if (plan.mode === 'fragments') return Boolean(plan.include[page]?.length);
   if (plan.science?.theory && !plan.science.theory[page]) return false;
@@ -65,7 +94,7 @@ export function includesPage(plan, page) {
   return page >= bookStart(plan).page && (!end || page < end.page || (page === end.page && end.offset > 0));
 }
 
-function preparedGroups({ text, captions = [], headers = [] }, page, plan) {
+function preparedGroups({ text, captions = [], headers = [], runningEnd = 0 }, page, plan) {
   if (!includesPage(plan, page)) return [];
   const first = bookStart(plan);
   const last = plan.science?.references;
@@ -76,11 +105,13 @@ function preparedGroups({ text, captions = [], headers = [] }, page, plan) {
   const gaps = mergeRanges([
     ...(plan.mode === 'book' ? plan.omit[page] ?? [] : []),
     ...(plan.captions ? captions : []),
-    ...(plan.headers ? headers : []),
+    ...(plan.headers ? headers.filter(([a,b]) => !plan.science?.fiction ||
+      (a === 0 ? b <= runningEnd : /^\d{1,3}$/.test(text.slice(a,b)))) : []),
     ...(plan.mode === 'book' ? plan.science?.abstracts?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.chapters?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.tables?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.footnotes?.[page] ?? [] : []),
+    ...(plan.mode === 'book' && plan.brackets !== 'keep' ? plan.science?.citations?.[page] ?? [] : []),
     ...bracketRanges(text, plan.brackets, !!plan.science),
   ]);
   return chosen.map(([start, end]) => {
@@ -144,7 +175,7 @@ export function preparedText(layout, page, plan, offsets, continuations) {
       .join(' ').replace(plan.science ? /\s+([,.;:!?])/gu : /[^\S\n]+([,.;:!?])/gu, '$1').trim();
     // Keep operators and units with the terms they qualify instead of flashing a lone sign.
     if (plan.science?.scripts) {
-      result = result.replace(/([«([])\s+(?=\S)/gu, '$1')
+      result = result.replace(/[\u0002\u0003]/gu, '•').replace(/([«([])\s+(?=\S)/gu, '$1')
         .replace(/(\d)\s+([%‰])/gu, '$1$2')
         .replace(/(\S)[ \t]+([–—])(?=\s)/gu, '$1$2')
         .replace(/^([–—•▪])[ \t]+(?=\S)/gmu, '$1')

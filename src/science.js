@@ -1,6 +1,6 @@
 import { buildVocabulary, hyphenJoins } from './hyphens.js';
-import { chapterReferences, detectSections, theoryRanges } from './sections.js';
-import { preparedText } from './reading-plan.js';
+import { chapterReferences, detectSections, fictionSections, theoryRanges } from './sections.js';
+import { preparedText, splitCitations } from './reading-plan.js';
 import { wordsFrom } from './text.js';
 
 // Keep raw text in the PDF's page cache. Only coordinates go into the saved profile.
@@ -30,11 +30,33 @@ export async function analyzeScience(pdf, signal, progress = () => {}) {
   });
   const sections = detectSections(texts);
   const { ranges: chapters, count: chapterCount } = chapterReferences(texts);
+  const fiction = fictionSections(texts);
+  const theory = theoryRanges(texts);
+  if (theory || chapterCount || /^(?:doi\s*:|аннотация\s*[:.]|abstract\s*[:.]|ключевые слова\s*:)/imu.test(texts.slice(0, 8).join('\n'))) {
+    fiction.suggested = false;
+  }
+  // Discard a translated title/credit block only when both the preceding
+  // numbered list (or author contact) and the following abstract are known.
+  for (const [page, ranges] of Object.entries(sections.abstracts)) {
+    const text = texts[page - 1];
+    for (const range of ranges) {
+      const start = range[0];
+      const prefix = text.slice(0, start);
+      if (!/^(?:abstract|summary)/iu.test(text.slice(start))) continue;
+      const end = chapters[page]?.find(([,b]) => b < start)?.[1];
+      const contact = /^Автор(?:ы)?:[^\n]*\n[^\n]*@[\w.-]+[^\n]*\n/imu.exec(prefix);
+      const from = end ?? contact?.index;
+      if (from == null) continue;
+      const title = prefix.slice(from).trim();
+      if (title.length < 450 && title.split('\n').length <= 9 && /[a-z]{4}/iu.test(title) &&
+          !/^(?:\d+[.)]|глава |chapter )/imu.test(title) && !/[?!]/u.test(title)) range[0] = from;
+    }
+  }
   const blocks = key => Object.fromEntries(layouts.flatMap((layout, i) =>
     layout[key]?.length ? [[i + 1, layout[key]]] : []));
   return {
     layouts, original, joins, chapters, chapterCount, ...sections,
-    tables: blocks('tables'), footnotes: blocks('footnotes'), theory: theoryRanges(texts),
+    tables: blocks('tables'), footnotes: blocks('footnotes'), citations: splitCitations(layouts), theory, fiction,
   };
 }
 
@@ -43,6 +65,7 @@ export function endsAfter(end, page, offset) {
 }
 
 export function scientificPlan(plan, analysis) {
+  if (plan.science?.fiction) plan = withoutScience(plan);
   // Only upgrade a previously saved profile in the draft that the reader can cancel.
   const next = structuredClone(plan);
   const blocks = structuredClone({ tables: analysis.tables ?? {}, footnotes: analysis.footnotes ?? {}, scripts: true });
@@ -61,12 +84,30 @@ export function scientificPlan(plan, analysis) {
     ...next, brackets: brackets === 'all' ? 'all' : 'sources', headers: true, captions: true,
     science: {
       ...blocks,
+      fiction: false,
+      citations: analysis.citations,
       intro: book && fromStart ? analysis.intro : null,
       references: book && endsAfter(analysis.references, plan.startPage, plan.startOffset) ? analysis.references : null,
-      chapters: null,
+      chapters: book && analysis.chapterCount ? analysis.chapters : null,
       abstracts: book && Object.keys(analysis.abstracts).length ? analysis.abstracts : null,
       joins: Object.keys(analysis.joins).length ? analysis.joins : null,
       before: { brackets, captions, headers: !!headers },
+    },
+  };
+}
+
+export function fictionPlan(plan, analysis) {
+  if (plan.science?.fiction) return structuredClone(plan);
+  if (plan.science) plan = withoutScience(plan);
+  const { brackets, captions, headers } = plan;
+  const fromStart = plan.mode === 'book' && plan.startPage === 1 && !plan.startOffset;
+  return {
+    ...structuredClone(plan), brackets: 'keep', captions: false, headers: true,
+    science: {
+      fiction: true, scripts: true, before: { brackets, captions, headers: !!headers },
+      intro: fromStart ? analysis.fiction.intro : null,
+      references: null, chapters: null, abstracts: null, tables: {}, footnotes: {},
+      joins: Object.keys(analysis.joins).length ? analysis.joins : null,
     },
   };
 }
@@ -91,8 +132,13 @@ export function scienceSummary(layouts, plan) {
       firstPage = index + 1;
       const titleEnd = plan.mode === 'book' && plan.science?.theory && text.includes('\n\n')
         ? wordsFrom(text.slice(0, text.indexOf('\n\n'))).length : 0;
-      excerpt = words.slice(0, 16).map((word, i) =>
-        (i === 0 ? '' : i === titleEnd ? '\n' : ' ') + word).join('').slice(0, 160);
+      if (plan.science?.fiction) {
+        const first = Array.from(text.matchAll(/\S+/gu)).slice(0, 16).at(-1);
+        excerpt = text.slice(0, first.index + first[0].length).replace(/\u00ad/gu, '').slice(0, 160);
+      } else {
+        excerpt = words.slice(0, 16).map((word, i) =>
+          (i === 0 ? '' : i === titleEnd ? '\n' : ' ') + word).join('').slice(0, 160);
+      }
       if (words.length > 16 || excerpt.length === 160) excerpt = excerpt.replace(/[,;:.]+$/, '') + '…';
     }
   }

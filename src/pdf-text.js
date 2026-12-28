@@ -1,5 +1,7 @@
 import { markedCells, markTables, pageDetails, rotatedTables } from './pdf-blocks.js';
 
+const figure = /^(?:(?:рисунок\s+)?рис\.|рисунок|fig\.|figure)\s*\d+(?:\.\s*\d+)*(?=\.?(?:\s|:|$))(?!\.\s*\d)/iu;
+
 export async function readPdfPage(page, captions, info) {
   // WKWebView supports stream readers even when streams lack an async iterator.
   const reader = page.streamTextContent({ includeMarkedContent: !!info }).getReader();
@@ -26,6 +28,9 @@ export function readPdfItems(items, pageWidth, captions, info, tree, pageHeight)
   if (spans.some(item => Math.abs(item.transform[1]) > Math.abs(item.transform[0]))) {
     const text = spans.map(item => item.str.trim()).join(' ');
     if (info) info.tables = rotatedTables(spans, pageHeight, text);
+    // Keep the original extraction order and offsets on mixed-orientation pages.
+    // A rotated caption can sit next to upright prose, never take that prose with it.
+    if (captions) mixedCaptions(spans, text, captions);
     return text;
   }
 
@@ -81,6 +86,26 @@ export function readPdfItems(items, pageWidth, captions, info, tree, pageHeight)
   return joinLines([...lines, ...left, ...right], captions, info, pageHeight, rows.at(-1).y);
 }
 
+function mixedCaptions(spans, text, captions) {
+  const sideways = s => Math.abs(s.transform[1]) > Math.abs(s.transform[0]);
+  let pos = 0;
+  const starts = spans.map(s => { const start = pos; pos += s.str.trim().length + 1; return start; });
+  for (const [i, span] of spans.entries()) {
+    if (!figure.test(span.str.trim())) continue;
+    const rotated = sideways(span);
+    let first = i, end = i + 1;
+    if (!rotated) {
+      // Vertical axis labels embedded in a chart can trigger stream-order extraction.
+      while (first && sideways(spans[first - 1]) && /^\d{1,4}$/.test(spans[first - 1].str.trim())) first--;
+      if (first > i - 3) continue;
+      while (first && !sideways(spans[first - 1]) && spans[first - 1].height < span.height * .9) first--;
+    }
+    while (end < spans.length && sideways(spans[end]) === rotated &&
+        Math.abs(spans[end].height - span.height) < .6 && !figure.test(spans[end].str.trim())) end++;
+    captions.push([starts[first], end < spans.length ? starts[end] - 1 : text.length]);
+  }
+}
+
 function joinLines(rows, captions, info, pageHeight, bottom) {
   let text = '';
   const lines = rows.map(({ y, spans }) => {
@@ -91,6 +116,17 @@ function joinLines(rows, captions, info, pageHeight, bottom) {
     return { y, height: spans[0].height, start, end: text.length, value, spans };
   });
   if (info) Object.assign(info, pageDetails(lines, pageHeight));
+  if (info && pageHeight) {
+    // Repeated verse or dialogue at the top of a page need not be a running title.
+    info.runningEnd = 0;
+    for (let i = 0; i < Math.min(3, lines.length - 1); i++) {
+      if (lines[i].y < pageHeight * .85) break;
+      if (lines[i].y - lines[i + 1].y >= lines[i].height * 1.65) {
+        info.runningEnd = lines[i].end + 1;
+        break;
+      }
+    }
+  }
   if (info && bottom === undefined) info.title = pageTitle(lines);
   if (info && bottom !== undefined) {
     // Two-column ordering can place a centered footer between columns. Keep the original text offsets.
@@ -102,14 +138,31 @@ function joinLines(rows, captions, info, pageHeight, bottom) {
   const bodyHeight = heights[Math.floor(heights.length / 2)];
   for (let i = 0; i < lines.length; i++) {
     const first = lines[i];
-    if (!/^(?:рис(?:\.|унок)|fig(?:\.|ure))\s*\d+/iu.test(first.value)) continue;
+    if (!figure.test(first.value)) continue;
     const labels = lines[i - 1];
-    const start = labels && /^(?:[а-яa-z]\)\s*)+$/iu.test(labels.value) ? labels.start : first.start;
-    // Extend into tightly spaced small print; at body size only the labelled line is certain.
-    while (first.height < bodyHeight * 0.95 && i + 1 < lines.length) {
+    let start = labels && /^(?:[а-яa-z]\)\s*)+$/iu.test(labels.value) ? labels.start : first.start;
+    // Chart legends in small type occasionally precede the numbered caption.
+    if (labels && labels.height < first.height && labels.y - first.y < first.height * 1.6) {
+      let j = i - 1;
+      while (j && Math.abs(lines[j-1].height - labels.height) < .3 &&
+        lines[j-1].y - lines[j].y < labels.height * 1.5) j--;
+      if (i - j <= 6 && /(?:сплошная|пунктирная) линия|цветом (?:обозначен|показан)/iu.test(text.slice(lines[j].start, first.start))) {
+        start = lines[j].start;
+      }
+    }
+    // A full-page illustration may have no body text to estimate type size from.
+    // A centered, tightly spaced block after a large gap is a second signal.
+    const isolated = !i || start < first.start || lines[i - 1].y - first.y > first.height * 2;
+    const center = line => (line.spans[0].x + line.spans.at(-1).end) / 2;
+    const small = first.height < bodyHeight * 0.95;
+    while ((small || isolated) && i + 1 < lines.length) {
       const next = lines[i + 1];
       const gap = lines[i].y - next.y;
-      if (Math.abs(next.height - first.height) > 0.6 || gap <= 0 || gap > first.height * 1.5) break;
+      if (figure.test(next.value) || /^\d{1,4}$/.test(next.value) || Math.abs(next.height - first.height) > 0.6 ||
+          gap <= 0 || gap > first.height * 1.5) break;
+      if (!small && !/^\([\w.-]+\.[a-z]+\)$/iu.test(next.value) && (gap > first.height * 1.28 || Math.abs(center(next) - center(first)) > first.height ||
+          (lines[i] === first && Math.abs(next.spans[0].x - first.spans[0].x) < .5) ||
+          /[.!?]$/u.test(lines[i].value))) break;
       i++;
     }
     captions.push([start, lines[i].end]);
@@ -140,7 +193,19 @@ function pageTitle(lines) {
 // Exclude only matching margins. A bare year or a number within the text isn't a page label.
 export function marginRanges(text, neighbours, footer) {
   const lines = text.split('\n');
-  if (lines.length < 3) return [];
+  if (lines.length === 1) {
+    // A sideways table flattens the header and page number into a single line.
+    for (const {delta, text: other} of neighbours) {
+      const rows = other.split('\n');
+      if (rows.length < 3 || !/^\d{1,4}$/.test(rows.at(-1))) continue;
+      for (let n = 1; n <= 3 && n < rows.length - 1; n++) {
+        const head = rows.slice(0, n).join(' ');
+        const prefix = head + ' ' + (Number(rows.at(-1)) - delta) + ' ';
+        if (head.length >= 12 && text.startsWith(prefix)) return [[0, prefix.length]];
+      }
+    }
+    return [];
+  }
   const ranges = [];
   const last = footer ? text.slice(...footer) : lines.at(-1);
   const nearby = neighbours.map(({ delta, text }) => ({ delta, rows: text.split('\n') }));
@@ -148,7 +213,7 @@ export function marginRanges(text, neighbours, footer) {
     rows.at(-1) === String(Number(last) + delta))) ranges.push(footer ?? [text.length - last.length, text.length]);
   let end = 0;
   for (let i = 0; i < Math.min(3, lines.length - 2); i++) {
-    if (!lines[i] || lines[i].length > 100) break;
+    if (!lines[i] || lines[i].length > 100 || /^[—–«“„"'‑-]/u.test(lines[i])) break;
     const matches = nearby.filter(({ rows }) => rows[i] === lines[i]);
     if (matches.length < 2) break;
     end += lines[i].length + 1;

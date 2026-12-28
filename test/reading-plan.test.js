@@ -18,6 +18,27 @@ test('intro and optional parentheses filters keep the surrounding prose', () => 
   assert.equal(preparedText({ text: 'А (вложено (ещё)) Б (незакрытая', captions: [] }, 2, plan).replace(/ +/g, ' '), 'А Б (незакрытая');
 });
 
+test('scientific source filter skips bare illustration pointers but keeps explanations, dates and units', async () => {
+  const text = 'Почва (табл.). Вода (см. рис.\n1.2.3), воздух (табл. 2.1, 2.2) и снег (Fig. 3a–3b).';
+  const plan = { ...newPlan(), science: {}, brackets: 'sources' };
+  const pdf = { count: 1, getLayout: async () => ({ text }) };
+  const { tokens, offsets } = await plannedSource(pdf, plan).getWords(1);
+  assert.deepEqual(tokens, ['Почва.', 'Вода,', 'воздух', 'и', 'снег.']);
+  assert.deepEqual(offsets, ['Почва', 'Вода', 'воздух', 'и снег', 'снег'].map(word => text.indexOf(word)));
+  const data = '(выше, чем на рис. 8) (Fig. 3.2, 22.09.2023) (табл. 1, 10 мг) (СОС)';
+  assert.equal(preparedText({ text: data }, 1, plan), data);
+  assert.equal(preparedText({ text }, 1, { ...plan, brackets: 'keep' }), text);
+  assert.equal(preparedText({ text }, 1, { ...plan, science: null }), text);
+});
+
+test('scientific source filter accepts unpunctuated et al and organization abbreviations', () => {
+  const plan = { ...newPlan(), science: {}, brackets: 'sources' };
+  const text = 'Почва [Lee et al. 2019; G. Lee, 2021], вода [Kim S. et al 2004] и снег [Snow Foundation (SF), 2020].';
+  assert.equal(preparedText({ text }, 1, plan).replace(/\s+/gu, ' '), 'Почва, вода и снег.');
+  const values = 'Код [AB0044, 2023], [Na+] и [Lee, 2020; 10 мг/кг].';
+  assert.equal(preparedText({ text: values }, 1, plan), values);
+});
+
 test('multiline small-print captions end before the next body paragraph', () => {
   const row = (str, y, size) => ({ str, transform: [size, 0, 0, size, 40, y], width: 260, height: size });
   const items = [

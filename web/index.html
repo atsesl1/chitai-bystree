@@ -137,6 +137,7 @@
         <div id="science-mode" role="group" aria-label="Что читать" hidden>
           <button type="button" id="science-body" aria-pressed="true">Основной текст</button>
           <button type="button" id="science-theory" aria-pressed="false">Только теория</button>
+          <button type="button" id="science-fiction" aria-pressed="false">Проза и стихи</button>
         </div>
         <div class="science-lead">
           <p id="science-summary" role="status"></p>
@@ -145,6 +146,7 @@
           <p id="science-anchor" role="status"></p>
         </div>
         <p id="science-note"></p>
+        <button type="button" class="text-button" id="science-update" hidden>Обновить разметку</button>
         <details id="science-review">
           <summary>Проверить пропуски</summary>
           <div id="science-skips"></div>
@@ -202,7 +204,7 @@
         <button type="button" class="text-button" id="plan-filters" aria-expanded="false" aria-controls="plan-options">Фильтры</button>
       </div>
       <div id="plan-options" hidden>
-        <button type="button" class="text-button" id="plan-science">Научный текст</button>
+        <button type="button" class="text-button" id="plan-science">Подготовка PDF</button>
         <label class="plan-field">Ссылки и скобки
           <select id="plan-brackets">
             <option value="keep">Читать полностью</option>

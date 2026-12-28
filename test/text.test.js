@@ -30,6 +30,26 @@ test('focus stays on a middle grapheme, with a consistent tie break and no lost 
 
 const span = (str, x, y, width = 150) => ({ str, transform: [12, 0, 0, 12, x, y], height: 12, width });
 
+test('a full-page figure can have a centered multiline title, while a running reference is prose', () => {
+  const captions = [];
+  const text = readPdfItems([
+    span('Fig. 3.1) shows a change.', 40, 700),
+    span('Рис. 1. Схема работы', 100, 160, 400),
+    span('в разных условиях', 130, 146, 340),
+    span('Пояснение к методу.', 40, 110),
+  ], 600, captions);
+  assert.deepEqual(captions.map(([a,b]) => text.slice(a,b)), ['Рис. 1. Схема работы\nв разных условиях']);
+});
+
+test('flattened pages retain prose beside a rotated figure and suppress a corroborated margin', () => {
+  const label = {...span('Рис. 1. Карта',20,500),transform:[0,12,-12,0,20,500]};
+  const captions = [];
+  const text = readPdfItems([span('Заголовок книги 12',30,720),label,span('Текст главы.',10,300)],600,captions);
+  assert.equal(text.slice(...captions[0]), label.str);
+  assert.equal(text.slice(...marginRanges(text,[{delta:1,text:'Заголовок книги\nТекст.\n13'}])[0]),'Заголовок книги 12 ');
+  assert.deepEqual(marginRanges(text,[{delta:1,text:'Заголовок книги\nТекст.\n14'}]),[]);
+});
+
 test('margin filter uses neighbouring pages and keeps numbers and unique headings in the body', () => {
   const text = 'Раздел\nЧасть вторая\nДанные\n2023\nИтог\n113';
   const neighbours = [-2, 2].map(delta => ({ delta, text: 'Раздел\nЧасть вторая\nДругие данные\n' + (113 + delta) }));

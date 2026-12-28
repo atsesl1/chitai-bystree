@@ -72,6 +72,23 @@ test('untagged number grid is distinct from lists and two-column prose', () => {
   assert.deepEqual(analyze(prose).tables, []);
 });
 
+test('small diagram labels form a grid above a numbered figure, without consuming prose', () => {
+  const paragraph = span('Сохраняем описание схемы.', 35, 715, 12, 340);
+  const title = span('Классы земель', 80, 683, 8);
+  const grid = ['Поле', 'Сад', 'Лес', 'Луг'].flatMap((name, i) =>
+    [name, 'Высокий', 'Средний'].map((cell, j) => span(cell, 40 + j * 110, 660 - i * 18, 8)));
+  const figure = span('Рис. 2.3. Факторы роста', 55, 580, 10, 340);
+  const layout = analyze([paragraph, title, ...grid, figure, span('Дальше выводы.', 45, 555)]);
+  assert.equal(layout.tables.length, 1);
+  const [start, end] = layout.tables[0];
+  assert.deepEqual(layout.diagramStarts, [start]);
+  assert.equal(layout.text.slice(0, start), paragraph.str + '\n');
+  assert.equal(layout.text.slice(end), '\n' + figure.str + '\nДальше выводы.');
+  assert.deepEqual(analyze([paragraph, title, ...grid]).tables, []);
+  assert.deepEqual(analyze([paragraph, ...grid.filter((_, n) => n % 3 !== 2), figure]).tables, []);
+  assert.deepEqual(analyze([paragraph, ...grid, span('Fig. 2.3) shows results.', 50, 580, 10)]).tables, []);
+});
+
 test('rotated numeric table cells do not consume later body text', () => {
   const rotated = span('Сад', 25, 670);
   rotated.transform = [0, 9, -9, 0, 25, 670];

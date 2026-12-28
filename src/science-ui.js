@@ -1,4 +1,4 @@
-import { analyzeScience, endsAfter, scienceSummary, scientificPlan, withoutScience } from './science.js';
+import { analyzeScience, endsAfter, fictionPlan, scienceSummary, scientificPlan, withoutScience } from './science.js';
 import { preparedText } from './reading-plan.js';
 import { remainingTime } from './player.js';
 import { element } from './dom.js';
@@ -25,17 +25,19 @@ function reviewBlocks(data, plan, customStart, canEnd) {
   const rows = [];
   if (plan.mode !== 'book') return rows;
   const text = n => data.layouts[n - 1].text;
-  function boundary(key, label, page, last, example) {
+  function boundary(key, label, page, last, example, value = data[key]) {
     rows.push({ label, page, last, example, omitted: !!profile[key],
-      toggle: () => { profile[key] = profile[key] ? null : data[key]; } });
+      toggle: () => { profile[key] = profile[key] ? null : value; } });
   }
-  if (!profile.theory && !customStart && data.intro) {
-    const { page, offset } = data.intro;
+  const intro = profile.fiction ? data.fiction.intro : data.intro;
+  if (!profile.theory && !customStart && intro) {
+    const { page, offset } = intro;
     const last = page - Number(!text(page).slice(0, offset).trim().replace(/^(?:введение|introduction)$/iu, '') && page > 1);
     boundary('intro', page > 1 ? 'Начало книги' : 'До основного текста', 1, last,
-      page === 1 ? text(1).slice(0, offset) : text(1));
+      page === 1 ? text(1).slice(0, offset) : text(1), intro);
   }
-  for (const [key, label] of [['tables', 'Таблица'], ['footnotes', 'Сноска']]) {
+  if (profile.fiction) return rows;
+  for (const [key, category] of [['tables', 'Таблица'], ['footnotes', 'Сноска']]) {
     const ranges = profile[key];
     for (const [n, blocks] of Object.entries(data[key])) {
       const page = Number(n);
@@ -44,6 +46,7 @@ function reviewBlocks(data, plan, customStart, canEnd) {
         if (endsAfter(start, page, to - 1) || profile.references && !endsAfter(profile.references, page, from)) continue;
         if (profile.theory && !profile.theory[n]?.some(([a,b]) => a < to && b > from)) continue;
         const matches = ([a,b]) => a === from && b === to;
+        const label = key === 'tables' && data.layouts[page - 1].diagramStarts?.includes(from) ? 'Схема' : category;
         rows.push({ label, page, example: text(page).slice(from, to), omitted: !!ranges[n]?.some(matches),
           toggle() {
             if (ranges[n]?.some(matches)) {
@@ -112,7 +115,6 @@ export function openScience(pdf, plan, speed, initial = false, position) {
     // Commit on this interaction, without waiting for a later dialog close event.
     complete({ plan: next, previewPage });
   }
-  get('title').textContent = initial ? 'Подготовка PDF' : 'Научный текст';
   get('disable').hidden = !plan.science;
   get('disable').addEventListener('click', () => finish(withoutScience(plan)), { signal });
   get('original').hidden = !initial;
@@ -139,42 +141,64 @@ export function openScience(pdf, plan, speed, initial = false, position) {
       status.textContent = 'Не нашли текст для чтения. Для скана нужен PDF с распознанным текстом.';
       return;
     }
-    const next = scientificPlan(plan, data);
     const book = plan.mode === 'book';
+    let study = scientificPlan(plan, data);
+    const literature = fictionPlan(plan, data);
+    let next = (plan.science ? plan.science.fiction : book && data.fiction.suggested) ? literature : study;
     const customStart = plan.startPage !== 1 || plan.startOffset !== 0;
     const canEnd = endsAfter(data.references, plan.startPage, plan.startOffset);
     status.textContent = '';
-    get('mode').hidden = !book || !(data.theory || next.science.theory);
-    const theory = next.science.theory ?? data.theory;
-    for (const id of ['body', 'theory']) {
+    get('mode').hidden = !book;
+    const theory = study.science.theory ?? data.theory;
+    get('theory').hidden = !theory;
+    get('update').hidden = !plan.science || plan.science.fiction != null;
+    get('update').addEventListener('click', () => {
+      study = scientificPlan(withoutScience(plan), data);
+      if (next.science.theory) study.science.theory = data.theory;
+      next = study;
+      get('update').hidden = true;
+      sync();
+    }, { signal });
+    for (const id of ['body', 'theory', 'fiction']) {
       get(id).addEventListener('click', () => {
+        next = id === 'fiction' ? literature : study;
         next.science.theory = id === 'theory' ? theory : null;
-        refresh();
+        sync();
       }, { signal });
     }
-    function option(key, visible, hint) {
+    function option(key, hint) {
       const field = get(key);
-      field.parentElement.hidden = !visible;
-      field.checked = !!next.science[key];
       field.nextElementSibling.textContent = hint;
       field.addEventListener('change', () => {
         next.science[key] = field.checked ? data[key] : null;
       }, { signal });
     }
-    option('chapters', book && data.chapterCount, format(data.chapterCount));
-    option('abstracts', book && count(data.abstracts), format(count(data.abstracts)));
-    option('joins', count(data.joins), format(count(data.joins)));
-    for (const key of ['headers', 'captions']) get(key).checked = next[key];
-    get('brackets').value = next.brackets;
+    option('chapters', format(data.chapterCount));
+    option('abstracts', format(count(data.abstracts)));
+    option('joins', format(count(data.joins)));
+    get('joins').parentElement.hidden = !count(data.joins);
+    function sync() {
+      for (const key of ['headers', 'captions']) get(key).checked = next[key];
+      for (const key of ['chapters', 'abstracts', 'joins']) get(key).checked = !!next.science[key];
+      get('chapters').parentElement.hidden = next.science.fiction || !book || !data.chapterCount;
+      get('abstracts').parentElement.hidden = next.science.fiction || !book || !count(data.abstracts);
+      get('brackets').value = next.brackets;
+      refresh();
+    }
     let firstPage;
     function refresh() {
       next.brackets = get('brackets').value;
       next.captions = get('captions').checked;
       next.headers = get('headers').checked;
       const selected = book && !!next.science.theory;
-      get('selection').hidden = !selected;
+      const fiction = !!next.science.fiction;
+      get('selection').hidden = !selected && !fiction;
+      get('selection').textContent = fiction
+        ? 'Сохраняем эпиграфы, диалоги, письма и стихотворные строки.'
+        : 'Оставили названия работ и теорию. Задания и контрольные вопросы пропустили.';
       get('theory').setAttribute('aria-pressed', String(selected));
-      get('body').setAttribute('aria-pressed', String(!selected));
+      get('body').setAttribute('aria-pressed', String(!selected && !fiction));
+      get('fiction').setAttribute('aria-pressed', String(fiction));
       const stats = scienceSummary(data.layouts, next);
       next.science.totals = stats.totals;
       firstPage = stats.firstPage;
@@ -187,8 +211,13 @@ export function openScience(pdf, plan, speed, initial = false, position) {
       const missing = rows.filter(row => row.omitted);
       const labels = [...new Set(missing.map(row => ({
         'Начало книги': 'вводных страниц', 'До основного текста': 'вступительных сведений',
-        'Список литературы': 'списка литературы', 'Таблица': 'таблиц', 'Сноска': 'сносок',
+        'Список литературы': 'списка литературы', 'Таблица': 'таблиц', 'Схема': 'схем', 'Сноска': 'сносок',
       }[row.label])))];
+      if (book && next.science.chapters) {
+        const end = labels.indexOf('списка литературы');
+        if (end < 0) labels.push('списков литературы между главами');
+        else labels[end] = 'списков литературы';
+      }
       get('note').textContent = !book ? 'Сохраним только выбранные вручную фрагменты.' :
         customStart ? 'Сохраним выбранное вами начало на стр. ' + plan.startPage + '.' :
         labels.length ? 'Без ' + new Intl.ListFormat('ru').format(labels) + '.' : '';
@@ -206,7 +235,7 @@ export function openScience(pdf, plan, speed, initial = false, position) {
       get('apply').textContent = initial && firstPage ? 'Читать со стр. ' + firstPage : editing ? 'Готово' : 'Применить';
       get('preview').disabled = get('apply').disabled = !stats.total;
       get('hint').textContent = {
-        sources: 'Ссылки [12] и (Иванов, 2020) пропустим. Сокращения (СОС) и значения (10 мг/кг) оставим.',
+        sources: 'Ссылки [12], (Иванов, 2020) и (рис. 1) пропустим. Сокращения (СОС) и значения (10 мг/кг) оставим.',
         all: 'Пропустим всё в круглых скобках, включая данные и пояснения, а также ссылки в квадратных скобках.',
         keep: 'Сохраним ссылки на источники и пояснения в скобках.',
       }[next.brackets];
@@ -214,7 +243,7 @@ export function openScience(pdf, plan, speed, initial = false, position) {
     options.addEventListener('change', refresh, { signal });
     get('preview').addEventListener('click', () => finish(next, firstPage), { signal });
     get('apply').addEventListener('click', () => finish(next), { signal });
-    refresh();
+    sync();
     options.hidden = actions.hidden = false;
   }
   function run() {

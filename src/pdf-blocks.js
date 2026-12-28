@@ -18,6 +18,7 @@ export function markedCells(items, tree) {
 }
 
 const caption = /^(?:(?:продолжение|окончание)\s+)?(?:табл\.|таблица|таблицы|table)(?:\s*(?:№?\s*\d|[–—.:])|$)/iu;
+const figure = /^(?:рис\.|рисунок|fig\.|figure)\s*\d+(?:\.\d+)*(?=\.?(?:\s|:|$))/iu;
 const pointer = /^(?:(?:Тематический план|План|Данные|Результаты)[^.!?,\d]{0,45} )?(?:представлен|привед[её]н)[аыо]? в таблице\.$/u;
 
 // On mixed-orientation pages the reader uses stream order. Only take dense
@@ -67,7 +68,7 @@ function captionEnd(rows, data, i) {
   let grid = 0, numbers = 0, last = i;
   for (let j = i + 1; j < rows.length; j++) {
     const row = data[j];
-    if (caption.test(row.label) || /^(?:рис\.|рисунок|fig\.|figure)\s*\d/iu.test(row.label) ||
+    if (caption.test(row.label) || figure.test(row.label) ||
         rows[j - 1].y - rows[j].y > h * 3 || (!grid && j > i + 7)) break;
     if (!row.tagged && row.height > h * 1.05 && !row.numeric) break;
     if (row.cells.length > 1 || row.tagged) {
@@ -80,11 +81,40 @@ function captionEnd(rows, data, i) {
   return grid >= 2 && (numbers || grid >= 3 || data[last].tagged) ? last : i;
 }
 
+// Diagram labels can look like prose in stream order. Require a numbered
+// caption directly below a tight, multi-column grid in small type.
+function diagramStart(rows, data, i) {
+  const h = data[i].height;
+  const diagram = /схем[аы]|диаграмм[аы]|flowchart/iu.test(data[i].label);
+  let start = i, grid = 0;
+  while (start) {
+    const { height, cells, label } = data[start - 1];
+    if (height > h * 1.04 || (height >= h * 0.94 && cells.length < 3) ||
+        caption.test(label) || figure.test(label) ||
+        rows[start - 1].y - rows[start].y > h * (diagram ? 11 : start === i ? 3.5 : 10)) break;
+    if (cells.length >= 3) grid++;
+    start--;
+  }
+  const dense = grid >= 4 && grid * 3 >= i - start;
+  const flowchart = diagram && grid >= 2 && i - start >= 18 &&
+    data.slice(start, i).filter(row => row.cells.length >= 2).length >= (i - start) * .4;
+  return dense || flowchart ? start : i;
+}
+
 // A tag alone can describe a page layout, such as a contents list. A column gap
 // alone can separate two streams of prose. Look for an independent second signal.
 export function markTables(rows) {
   const data = rows.map(rowInfo);
   for (let i = 0; i < rows.length; i++) {
+    if (figure.test(data[i].label)) {
+      for (let k = diagramStart(rows, data, i); k < i; k++) {
+        for (const span of rows[k].spans) {
+          span.table = i + 1;
+          span.diagram = true;
+        }
+      }
+      continue;
+    }
     if (caption.test(data[i].label)) {
       const end = captionEnd(rows, data, i);
       if (end > i) {
@@ -147,7 +177,7 @@ const subscript = '₀₁₂₃₄₅₆₇₈₉';
 function scriptAt(lines, i, span) {
   const digits = span.text.trim();
   if (!/^[−-]?\d{1,3}$/u.test(digits)) return;
-  for (const row of [lines[i], lines[i - 1], lines[i + 1]]) {
+  for (const row of [lines[i], lines[i - 1], lines[i + 1], lines[i + 2], lines[i - 2]]) {
     if (!row) continue;
     for (const base of row.spans) {
       const h = base.height;
@@ -165,7 +195,7 @@ function scriptAt(lines, i, span) {
 }
 
 export function pageDetails(lines, height) {
-  const tables = [], footnotes = [], scripts = [];
+  const tables = [], footnotes = [], scripts = [], diagramStarts = [];
   const bottom = (height || lines[0]?.y) / 4;
   const long = lines.filter(l => l.value.length > 24 && l.y > bottom).map(l => l.height).sort((a, b) => a - b);
   const body = long[Math.floor(long.length / 2)];
@@ -175,7 +205,10 @@ export function pageDetails(lines, height) {
     if (line.spans.every(s => s.table)) {
       const previous = tables.at(-1);
       if (previous?.[1] === line.start - 1 && lines[i - 1].spans[0].table === line.spans[0].table) previous[1] = line.end;
-      else tables.push([line.start, line.end]);
+      else {
+        tables.push([line.start, line.end]);
+        if (line.spans[0].diagram) diagramStarts.push(line.start);
+      }
       continue;
     }
     const end = body > 0 ? footnoteEnd(lines, i, body, left, bottom) : undefined;
@@ -189,7 +222,7 @@ export function pageDetails(lines, height) {
       if (script) scripts.push(script);
     }
   }
-  return { tables, footnotes, scripts };
+  return { tables, footnotes, scripts, diagramStarts };
 }
 
 export function scriptPieces(layout, start, end) {

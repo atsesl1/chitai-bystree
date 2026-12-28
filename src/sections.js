@@ -13,6 +13,51 @@ function label(line) {
     .replace(/[.:]$/u, '').replace(/\s+/gu, ' ').toLowerCase();
 }
 
+// Fiction can contain a letter entitled "Introduction" or a chapter called
+// "References". Only an identifiable title/credits/contents prefix can go.
+export function fictionSections(texts) {
+  const genre = /^(?:(?:исторический|фантастический|приключенческий) )?(?:роман|повесть|рассказ(?:ы)?|сказк[аи]|стихи|стихотворения|поэма|пьеса|новелл[аы]|a novel|short stories)(?: в .{1,40})?[.]?$/imu;
+  const entry = /^(?:пролог|эпилог|prologue|(?:глава|часть|chapter|part|книга)\s+[\p{L}\d]+(?:[.: —–].*)?|[IVXLCDM]+[.]?)$/iu;
+  const dialogue = /^[—–-]\s+[«“„]?\p{Lu}.*$/gmu;
+  const date = /^\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+\d{4})?\.?$/imu;
+  const sample = texts.slice(0, 20).join('\n');
+  const literary = genre.test(sample) || /^(?:пролог|эпилог|prologue|epilogue)[.:]?$/imu.test(sample);
+  const speech = sample.match(dialogue) ?? [];
+  const suggested = literary || (speech.length >= 3 && speech.some(line => /[!?…]|[,\.]\s*[—–]/u.test(line))) ||
+    texts.slice(0, 20).filter(t => date.test(t)).length >= 2;
+  let front = false;
+  for (let i = 0; i < Math.min(10, texts.length); i++) {
+    const text = texts[i]?.trim();
+    if (!text) continue;
+    const lines = text.split('\n');
+    const leaders = lines.filter(line => /(?:(?:\.\s*){3,}|[⋯…]+\s*)\d+\s*$/u.test(line));
+    const contents = leaders.length >= 2;
+    const credits = /^(?:ISBN|©|УДК|ББК)\s*\d/imu.test(text) && /издательств|copyright|ISBN|©/iu.test(text);
+    if (contents || credits) {
+      if (lines.some(line => /^(?:[—–«“„-]|посвящ|для\s)/iu.test(line)) &&
+          !/^(?:оглавление|содержание|contents|ISBN|©|УДК|ББК)/iu.test(lines[0])) break;
+      const last = contents ? lines.lastIndexOf(leaders.at(-1)) : 0;
+      const story = lines.findIndex((line,j) => j > last && (entry.test(line) ||
+        /^(?:посвящ|для\s|[—–«“„-])|[!?…]$/iu.test(line) || line.length > 30 && /\.$/u.test(line)));
+      if (story >= 0) {
+        const offset = texts[i].indexOf(text) + lines.slice(0, story).join('\n').length + 1;
+        return {suggested, intro: {page: i + 1, offset}};
+      }
+      front = true;
+      continue;
+    }
+    if (front || i && (literary || entry.test(lines[0]))) {
+      return { suggested, intro: {page: i + 1, offset: 0} };
+    }
+    // Keep dedications and epigraphs, including those before the first chapter.
+    if (i || lines.length > 7 || text.length > 220 || /^(?:[—–«“„-]|посвящ|для\s)|[!?…]$/imu.test(text)) break;
+    const title = lines.findIndex(line => genre.test(line));
+    if (title >= 0 && lines.slice(title + 1).some(line => !/^(?:.*\b\d{4}|ISBN.*|©.*|\d+)$/iu.test(line))) break;
+    if (title < 0 && !/^(?:оглавление|содержание|contents|ISBN|©|УДК|ББК)/imu.test(texts[i + 1] ?? '')) break;
+  }
+  return { suggested, intro: null };
+}
+
 function recommendedList(rows, i) {
   // A numbered, dated citation distinguishes a list from study advice about reading.
   const heading = rows[i].label;

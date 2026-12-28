@@ -32,7 +32,7 @@ export function openPdf(name, buffer, knownId) {
     async function getLayout(number, margins = false) {
       const layout = await readLayout(number);
       if (margins && !layout.headers) {
-        const neighbours = await Promise.all([-4, -2, -1, 1, 2, 4]
+        const neighbours = await Promise.all([-6, -4, -2, -1, 1, 2, 4, 6]
           .filter(delta => number + delta > 0 && number + delta <= pdf.numPages)
           .map(async delta => ({ delta, text: (await readLayout(number + delta).catch(() => null))?.text ?? '' })));
         layout.headers = marginRanges(layout.text, neighbours, layout.footer);

@@ -43,7 +43,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   const pagePicker = element('label', 'page-picker', 'Стр.');
   pagePicker.append(pageInput, pageCount);
   const prepare = onPrepare && element('button', 'prepare-button', 'Выбрать фрагменты', { type: 'button' });
-  const science = onPrepare && element('button', 'player-button science-button', 'Научный текст', {
+  const science = onPrepare && element('button', 'player-button science-button', 'Подготовка PDF', {
     type: 'button', 'aria-haspopup': 'dialog',
   });
   const heading = element('div', 'player-heading');

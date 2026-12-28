@@ -169,15 +169,16 @@
 #science-summary { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; text-wrap: balance; }
 #science-excerpt { font: 1.125rem/1.45 var(--serif); overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-line; margin-top: .375rem; }
 #science-mode {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   margin: .25rem 0 1.125rem; gap: .25rem;
   padding: .25rem; background: var(--soft); border-radius: .875rem;
 }
 #science-mode button {
-  font-weight: 600; line-height: 1.2; min-height: 2.75rem;
+  font-weight: 600; line-height: 1.2; min-height: 2.75rem; text-wrap: balance; overflow-wrap: anywhere;
   padding: .5rem .25rem; border-radius: .65rem;
 }
 #science-mode button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+#science-update { margin: 0 0 .5rem -.5rem; }
 #science-dialog details { border-top: 1px solid var(--line); }
 #science-dialog summary { font-weight: 600; min-height: 2.75rem; padding-block: .8rem; cursor: pointer; }
 #science-dialog summary::marker { color: var(--accent); }

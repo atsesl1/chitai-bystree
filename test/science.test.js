@@ -16,6 +16,34 @@ layouts[1].headers = [[layouts[1].text.length - 1, layouts[1].text.length]];
 const pdf = { count: layouts.length, getLayout: async page => layouts[page - 1] };
 const data = await analyzeScience(pdf, new AbortController().signal);
 
+test('a confirmed list between chapters and its translated abstract are skipped by default', async () => {
+  const texts = ['Выводы.\nЛитература\n1. Автор, 2020.\nTranslated title\nA. Author\nAbstract: A short description.',
+    '2.1. Обсуждение\nВторая часть.', 'Заключение\nИтог.'];
+  const pages = texts.map(text => ({text}));
+  const analysis = await analyzeScience({count: 3, getLayout: n => pages[n-1]}, new AbortController().signal);
+  const plan = scientificPlan(newPlan(), analysis);
+  assert.equal(analysis.chapterCount, 1);
+  assert.equal(preparedText(pages[0], 1, plan), 'Выводы.');
+  assert.equal(preparedText(pages[1], 2, plan), texts[1]);
+  plan.science.chapters = null;
+  assert.match(preparedText(pages[0], 1, plan), /Автор, 2020/);
+  plan.science.abstracts = null;
+  assert.equal(preparedText(pages[0], 1, plan), texts[0]);
+});
+
+test('a citation at a page break is reversible without dropping either neighbouring sentence', async () => {
+  const first = 'В начале [Smith\n19';
+  const pages = [{text:first,headers:[[first.length - 2,first.length]]},
+    {text:'Глава\net al., 2017]. Далее 7 мг.',headers:[[0,6]]}];
+  const analysis = await analyzeScience({count: 2, getLayout: n => pages[n-1]}, new AbortController().signal);
+  const plan = scientificPlan(newPlan(), analysis);
+  assert.equal(preparedText(pages[0], 1, plan), 'В начале');
+  assert.equal(preparedText(pages[1], 2, plan), 'Далее 7 мг.');
+  plan.brackets = 'keep';
+  assert.equal(preparedText(pages[0], 1, plan), 'В начале [Smith');
+  assert.equal(preparedText(pages[1], 2, plan), 'et al., 2017]. Далее 7 мг.');
+});
+
 test('the preview, word totals, player and persisted science profile agree', async () => {
   const plan = scientificPlan(newPlan(), data);
   const stats = scienceSummary(layouts, plan);
