@@ -1,4 +1,4 @@
-const VERSION = 'c1d1f593c488d3d8';
+const VERSION = 'a58d692ff89d7ee1';
 const ASSETS = ["./","./install.js","./manifest.webmanifest","./icons/icon-192.png","./icons/icon-512.png","./icons/apple-touch.png"];
 const shell = self.registration.scope;
 const prefix = 'chitai-bystree:' + new URL(shell).pathname + ':';
