@@ -1,6 +1,8 @@
 import { buildVocabulary, hyphenJoins } from './hyphens.js';
 import { chapterReferences, detectSections, fictionSections } from './sections.js';
-import { preparedText, splitCitations } from './reading-plan.js';
+import { newPlan, pageJoin, preparedText, splitCitations } from './reading-plan.js';
+import { fictionMargins } from './fiction-margins.js';
+import { fictionNotes } from './pdf-text.js';
 import { wordsFrom } from './text.js';
 
 // Keep raw text in the PDF's page cache. Only coordinates go into the saved profile.
@@ -31,6 +33,12 @@ export async function analyzeScience(pdf, signal, progress = () => {}) {
   const sections = detectSections(texts);
   const { ranges: chapters, count: chapterCount } = chapterReferences(texts);
   const fiction = fictionSections(texts);
+  fiction.running = fictionMargins(layouts);
+  fiction.footnotes = {};
+  for (const [i, layout] of layouts.entries()) {
+    const notes = fictionNotes(layout);
+    if (notes.length) fiction.footnotes[i + 1] = notes;
+  }
   const studyHeading = /^(?:лабораторная|практическая) работа\s*№?\s*\d/imu;
   if (chapterCount || texts.some(text => studyHeading.test(text)) ||
       /^(?:doi\s*:|аннотация\s*[:.]|abstract\s*[:.]|ключевые слова\s*:)/imu.test(texts.slice(0, 8).join('\n'))) {
@@ -55,6 +63,24 @@ export async function analyzeScience(pdf, signal, progress = () => {}) {
   }
   const blocks = key => Object.fromEntries(layouts.flatMap((layout, i) =>
     layout[key]?.length ? [[i + 1, layout[key]]] : []));
+  fiction.illustrations = blocks('illustrations');
+  fiction.pageSplits = {};
+  if (fiction.suggested && Object.keys(fiction.running).length) {
+    // Some OCR layers drop the hyphen entirely. Require the complete word in
+    // this book and reject either half if it also stands alone mid-line.
+    const middle = new Set('по за из на во от со под над до для без при не ни'.split(' '));
+    for (const text of texts) {
+      for (const [, word] of text.matchAll(/\S[ \t]+([а-яё]{2,})(?=[,.!?;:]?[ \t]+\S)/giu)) middle.add(word.toLowerCase());
+    }
+    const confirm = (a,b) => a.length >= 2 && b.length >= 2 && a.length + b.length >= 6 &&
+      /^[а-яё]+$/iu.test(a + b) &&
+      vocabulary.has(a.toLowerCase() + b) && !middle.has(a.toLowerCase()) && !middle.has(b);
+    const plan = fictionPlan(newPlan(), { fiction, joins });
+    for (let n = 1; n < layouts.length; n++) {
+      const pair = pageJoin(layouts[n - 1], layouts[n], n, plan, confirm);
+      if (pair) fiction.pageSplits[n] = { offset: pair.offset, from: pair.from, until: pair.until };
+    }
+  }
   return {
     layouts, original, joins, chapters, chapterCount, ...sections,
     tables: blocks('tables'), footnotes: blocks('footnotes'), citations: splitCitations(layouts), fiction,
@@ -98,23 +124,50 @@ export function scientificPlan(plan, analysis) {
 }
 
 export function fictionPlan(plan, analysis) {
-  if (plan.science?.fiction) return structuredClone(plan);
-  if (plan.science) plan = withoutScience(plan);
-  const { brackets, captions, headers } = plan;
-  const fromStart = plan.mode === 'book' && plan.startPage === 1 && !plan.startOffset;
+  const previous = plan.science?.fiction ? plan.science : null;
+  if (previous?.running) return structuredClone(plan);
+  const { brackets, captions, headers } = plan.science?.before ?? plan;
+  const book = plan.mode === 'book';
+  const fromStart = book && plan.startPage === 1 && !plan.startOffset;
+  const { intro, end, running, footnotes, illustrations } = analysis.fiction;
   return {
-    ...structuredClone(plan), brackets: 'keep', captions: false, headers: true,
+    ...structuredClone(plan),
+    ...(!previous && { brackets: 'keep', captions: false, headers: true }),
     science: {
       fiction: true, scripts: true, before: { brackets, captions, headers: !!headers },
-      intro: fromStart ? analysis.fiction.intro : null,
-      references: null, chapters: null, abstracts: null, tables: {}, footnotes: {},
-      joins: Object.keys(analysis.joins).length ? analysis.joins : null,
+      intro: fromStart ? intro : null,
+      references: book && endsAfter(end, plan.startPage, plan.startOffset) ? end : null,
+      chapters: null, abstracts: null, tables: {}, running, pageSplits: analysis.fiction.pageSplits,
+      footnotes: structuredClone(footnotes),
+      illustrations: structuredClone(illustrations),
+      joins: previous && !previous.joins && Object.keys(analysis.joins).length ? null : analysis.joins,
     },
   };
 }
 
 export function withoutScience(plan) {
   return { ...plan, ...plan.science.before, science: null };
+}
+
+// Old fiction bookmarks used unfiltered PDF offsets, too. Never silently
+// move someone who was already reading the commentary back to chapter one.
+export function upgradeFiction(plan, position, data) {
+  const next = fictionPlan(plan, data);
+  const { references } = next.science;
+  if (position && references && !endsAfter(references, position.page, position.offset ?? 0)) {
+    next.science.references = null;
+  }
+  const stats = scienceSummary(data.layouts, next);
+  if (!stats.total) return null;
+  next.science.totals = stats.totals;
+  if (position && Number.isSafeInteger(position.offset)) {
+    const { page, offset } = position;
+    const join = pageJoin(data.layouts[page - 2], data.layouts[page - 1], page - 1, next);
+    if (join && offset >= join.from && offset < join.until) {
+      position = { ...position, page: page - 1, offset: join.offset };
+    }
+  }
+  return { plan: next, position };
 }
 
 export function scienceSummary(layouts, plan) {
@@ -124,7 +177,7 @@ export function scienceSummary(layouts, plan) {
   let lastPage;
   let excerpt = '';
   for (const [index, layout] of layouts.entries()) {
-    const text = preparedText(layout, index + 1, plan);
+    const text = preparedText(plan.science?.fiction ? pageLayout(layouts, index + 1) : layout, index + 1, plan);
     const words = /[\p{L}\p{N}]/u.test(text) ? wordsFrom(text) : [];
     total += words.length;
     totals.push(total);
@@ -141,4 +194,8 @@ export function scienceSummary(layouts, plan) {
     }
   }
   return { total, totals, firstPage, lastPage, excerpt };
+}
+
+export function pageLayout(layouts, page) {
+  return { ...layouts[page - 1], previous: layouts[page - 2], next: layouts[page] };
 }

@@ -11,11 +11,119 @@ function label(line) {
     .replace(/[.:]$/u, '').replace(/\s+/gu, ' ').toLowerCase();
 }
 
-// Fiction can contain a letter entitled "Introduction" or a chapter called
-// "References". Only an identifiable title/credits/contents prefix can go.
+const contentsHeading = /^(?:оглавление|содержание|(?:table of )?contents)[:.]?$/iu;
+const chapter = /^(?:пролог|эпилог|prologue|epilogue|(?:глава|часть|chapter|part|книга) (?:\d+|[IVXLCDM]+|первая|вторая|третья|последняя))(?:[.: —–].*)?$/iu;
+const dedication = /^(?:посвящ|памяти |для |[—–-]\s)|[!?…]$/iu;
+
+function fictionRows(text) {
+  const rows = [...text.matchAll(/\S[^\n\r]*/gu)];
+  return { rows, lines: rows.map(row => row[0].trimEnd()) };
+}
+
+// A two-column contents page can extract as all titles followed by all numbers.
+// Stop at the end of the number column, not at a chapter or date below it.
+function contentsEnd(lines) {
+  const heading = lines.findIndex(line => contentsHeading.test(line));
+  let count = 0, last = -1;
+  for (let i = heading + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/(?:(?:\.\s*){3,}|[⋯…]+\s*)\d+$/u.test(line) ||
+        (heading >= 0 && /(?:^| )\d{1,3}$/u.test(line) && !/^(?:глава|часть|chapter|part|книга) \d+$/iu.test(line))) {
+      count++;
+      last = i;
+    } else if (count >= 2 && (chapter.test(line) || !/^\d+$/u.test(lines[i + 1] ?? ''))) break;
+  }
+  return count >= 2 ? last : -1;
+}
+
+function fictionStart(texts, genre) {
+  const credit = /^(?:ISBN\b|УДК |ББК |copyright\b|издательство[ ,]|редакционная коллегия)|©/iu;
+  let front = false;
+  let cover = false;
+  for (let i = 0; i < Math.min(10, texts.length); i++) {
+    const {rows, lines} = fictionRows(texts[i]);
+    if (!rows.length) continue;
+    const toc = contentsEnd(lines);
+    const last = lines.findLastIndex(line => credit.test(line));
+    const start = front ? {page: i + 1, offset: 0} : null;
+    if (toc >= 0 || last >= 0) {
+      const heading = lines.findIndex(line => contentsHeading.test(line));
+      const before = lines.slice(0, toc >= 0 ? Math.max(0, heading) : last);
+      if (before.some(line => chapter.test(line) || dedication.test(line)) ||
+          before.some(line => /\p{Ll}\.$/u.test(line)) && !/^(?:аннотация|в (?:романе|повести|книге) )/imu.test(texts[i])) return start;
+      let end = toc >= 0 ? toc : last;
+      if (toc < 0 && /^издательство/iu.test(lines[end])) {
+        const year = lines.findIndex((line, j) => j > end && /^\d{4}$/u.test(line));
+        if (year > end && year - end <= 3 &&
+            !lines.slice(end + 1, year).some(line => chapter.test(line) || dedication.test(line))) end = year;
+      }
+      if (/^составление,/iu.test(lines[end + 1] ?? '')) {
+        end++;
+        if (/^\p{Ll}{1,5}[.]$/u.test(lines[end + 1] ?? '')) end++;
+      }
+      if (rows[end + 1]) return {page: i + 1, offset: rows[end + 1].index};
+      front = true;
+      continue;
+    }
+    // A compact cover without publishing metadata requires confirmation later.
+    if (front || lines.length > 7 || texts[i].length > 220 ||
+        lines.some(line => chapter.test(line) || dedication.test(line) || /\p{Ll}\.$/u.test(line))) return start;
+    const title = lines.findIndex(line => genre.test(line));
+    if (title >= 0) {
+      if (lines.slice(title + 1).some(line => !/\d{4}$/u.test(line))) return start;
+      front = true;
+    } else {
+      if (cover && /\p{Ll}/u.test(texts[i])) return start;
+      if (!/^\d{4}$/u.test(lines.at(-1)) && (lines.some(line => /^[«“„]/u.test(line)) ||
+          lines.length > 2 && /\p{Ll}/u.test(texts[i]))) return start;
+      cover = true;
+    }
+  }
+  return null;
+}
+
+// Do not truncate at "The End", the author's signature, or an unconfirmed
+// appendix title. Academic editions can contain more commentary than prose.
+function fictionEnd(texts, start, genre) {
+  const appendix = /^(?:дополнения|приложения|варианты|(?:примечания|комментарии)(?: (?:редакции|издателя))?|appendices|endnotes)$/iu;
+  const index = /^(?:указатель им[её]н|именной указатель|список иллюстраций)$/iu;
+  const manuscript = /^(?:из )?(?:вариант(?:ы|ов) рукописей|черновы[ех] редакци[ий])$/imu;
+  const print = /^(?:литературно-художественное издание|сдано в набор|подписано (?:в печать|к печати)|технический редактор|редактор издательства)/iu;
+  let end = null;
+  for (let i = (start?.page ?? 1) - 1; i < texts.length; i++) {
+    const text = texts[i];
+    if (!text) continue;
+    const {rows, lines} = fictionRows(text);
+    const toc = lines.length && lines.some(line => contentsHeading.test(line)) && contentsEnd(lines) === lines.length - 1;
+    for (const [j, line] of lines.entries()) {
+      if (end) {
+        // A subsequent work or epilogue overrides an intermediate notes block.
+        // Commentary can itself contain chapter titles quoted mid-page.
+        if (!toc && (genre.test(line) || /^(?:пролог|эпилог|prologue|epilogue)[.:]?$/iu.test(line) ||
+            (j < 2 || end.page === i + 1) && chapter.test(line))) end = null;
+        continue;
+      }
+      const offset = rows[j].index;
+      if (i + 1 === (start?.page ?? 1) && offset <= (start?.offset ?? 0)) continue;
+      if (appendix.test(line) || index.test(line)) {
+        const sample = [text.slice(offset), ...texts.slice(i + 1, i + 4)].join('\n').slice(0, 2400);
+        const entries = index.test(line) ? / \d+(?:[–-]\d+)?\)?[.]?$/gmu :
+          /^(?:(?:к )?(?:с|стр)\.\s*\d+|\d+[.)] |\[\d+\] )/gimu;
+        if (!manuscript.test(sample) && (sample.match(entries)?.length ?? 0) < 2) continue;
+      } else if (print.test(line)) {
+        if (!/тираж\s+\d/iu.test(text.slice(offset))) continue;
+      } else if (toc && contentsHeading.test(line)) {
+        const next = texts.slice(i + 1).find(t => t.trim());
+        if (next && !/тираж\s+\d/iu.test(next)) continue;
+      } else continue;
+      end = {page: i + 1, offset};
+    }
+  }
+  return end;
+}
+
 export function fictionSections(texts) {
   const genre = /^(?:(?:исторический|фантастический|приключенческий) )?(?:роман|повесть|рассказ(?:ы)?|сказк[аи]|стихи|стихотворения|поэма|пьеса|новелл[аы]|a novel|short stories)(?: в .{1,40})?[.]?$/imu;
-  const entry = /^(?:пролог|эпилог|prologue|(?:глава|часть|chapter|part|книга)\s+[\p{L}\d]+(?:[.: —–].*)?|[IVXLCDM]+[.]?)$/iu;
   const dialogue = /^[—–-]\s+[«“„]?\p{Lu}.*$/gmu;
   const date = /^\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+\d{4})?\.?$/imu;
   const sample = texts.slice(0, 20).join('\n');
@@ -23,37 +131,8 @@ export function fictionSections(texts) {
   const speech = sample.match(dialogue) ?? [];
   const suggested = literary || (speech.length >= 3 && speech.some(line => /[!?…]|[,\.]\s*[—–]/u.test(line))) ||
     texts.slice(0, 20).filter(t => date.test(t)).length >= 2;
-  let front = false;
-  for (let i = 0; i < Math.min(10, texts.length); i++) {
-    const text = texts[i]?.trim();
-    if (!text) continue;
-    const lines = text.split('\n');
-    const leaders = lines.filter(line => /(?:(?:\.\s*){3,}|[⋯…]+\s*)\d+\s*$/u.test(line));
-    const contents = leaders.length >= 2;
-    const credits = /^(?:ISBN|©|УДК|ББК)\s*\d/imu.test(text) && /издательств|copyright|ISBN|©/iu.test(text);
-    if (contents || credits) {
-      if (lines.some(line => /^(?:[—–«“„-]|посвящ|для\s)/iu.test(line)) &&
-          !/^(?:оглавление|содержание|contents|ISBN|©|УДК|ББК)/iu.test(lines[0])) break;
-      const last = contents ? lines.lastIndexOf(leaders.at(-1)) : 0;
-      const story = lines.findIndex((line,j) => j > last && (entry.test(line) ||
-        /^(?:посвящ|для\s|[—–«“„-])|[!?…]$/iu.test(line) || line.length > 30 && /\.$/u.test(line)));
-      if (story >= 0) {
-        const offset = texts[i].indexOf(text) + lines.slice(0, story).join('\n').length + 1;
-        return {suggested, intro: {page: i + 1, offset}};
-      }
-      front = true;
-      continue;
-    }
-    if (front || i && (literary || entry.test(lines[0]))) {
-      return { suggested, intro: {page: i + 1, offset: 0} };
-    }
-    // Keep dedications and epigraphs, including those before the first chapter.
-    if (i || lines.length > 7 || text.length > 220 || /^(?:[—–«“„-]|посвящ|для\s)|[!?…]$/imu.test(text)) break;
-    const title = lines.findIndex(line => genre.test(line));
-    if (title >= 0 && lines.slice(title + 1).some(line => !/^(?:.*\b\d{4}|ISBN.*|©.*|\d+)$/iu.test(line))) break;
-    if (title < 0 && !/^(?:оглавление|содержание|contents|ISBN|©|УДК|ББК)/imu.test(texts[i + 1] ?? '')) break;
-  }
-  return { suggested, intro: null };
+  const intro = fictionStart(texts, genre);
+  return {suggested, intro, end: fictionEnd(texts, intro, genre)};
 }
 
 function recommendedList(rows, i) {

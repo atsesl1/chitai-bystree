@@ -2,6 +2,10 @@ import { markedCells, markTables, pageDetails, rotatedTables } from './pdf-block
 
 const figure = /^(?:(?:рисунок\s+)?рис\.|рисунок|fig\.|figure)\s*\d+(?:\.\s*\d+)*(?=\.?(?:\s|:|$))(?!\.\s*\d)/iu;
 
+export function fictionNotes(layout) {
+  return (layout.noteMarkers ?? []).map(({ note, end }) => [note, end]);
+}
+
 export async function readPdfPage(page, captions, info) {
   // WKWebView supports stream readers even when streams lack an async iterator.
   const reader = page.streamTextContent({ includeMarkedContent: !!info }).getReader();
@@ -117,6 +121,20 @@ function joinLines(rows, captions, info, pageHeight, bottom) {
   });
   if (info) Object.assign(info, pageDetails(lines, pageHeight));
   if (info && pageHeight) {
+    // Image credits can sit between two halves of the same sentence. Require
+    // an isolated block under a large image, attribution and a printed year.
+    for (let i = 0; i < Math.min(3, lines.length - 1); i++) {
+      const gap = (lines[i - 1]?.y ?? pageHeight) - lines[i].y;
+      if (gap < pageHeight * .3 || lines[i].value.length > 65 ||
+          !/^\p{Lu}/u.test(lines[i].value) || !/^(?:Гравюра|Литография|Фотография|Репродукция) /u.test(lines[i + 1].value)) continue;
+      let end = i + 1;
+      while (lines[end + 1] && lines[end].y - lines[end + 1].y <= lines[end].height * 1.65) end++;
+      const credit = text.slice(lines[i + 1].start, lines[end].end);
+      if (end - i <= 4 && /\b(?:1[5-9]|20)\d{2}\b/u.test(credit) &&
+          /художник|оригинала|фотографа|собрани[яе]|архив[а ]/iu.test(credit)) {
+        info.illustrations = [[lines[i].start, lines[end].end]];
+      }
+    }
     // Repeated verse or dialogue at the top of a page need not be a running title.
     info.runningEnd = 0;
     for (let i = 0; i < Math.min(3, lines.length - 1); i++) {

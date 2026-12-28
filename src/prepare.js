@@ -1,6 +1,6 @@
 import { element } from './dom.js';
 import { remainingTime } from './player.js';
-import { introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
+import { introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText, readingLayout } from './reading-plan.js';
 import { endsAfter } from './science.js';
 import { openScience, updateScienceTotals } from './science-ui.js';
 import { wordsFrom } from './text.js';
@@ -74,7 +74,7 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
       ...draft, mode: 'book', omit: {},
       ...(fragments ? { startPage: 1, startOffset: 0,
         science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null,
-          chapters: null, tables: null, footnotes: null } } : {}),
+          chapters: null, tables: null, footnotes: null, illustrations: null } } : {}),
     });
     blocks.forEach(([start, end], i) => {
       const [check, body] = paragraphs.children[i].children;
@@ -176,7 +176,7 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
     get('result').textContent = '';
     render();
     try {
-      const loaded = await pdf.getLayout(page, true);
+      const loaded = await readingLayout(pdf, page, draft, true);
       if (current !== request) return;
       layout = loaded;
       text.value = layout.text;

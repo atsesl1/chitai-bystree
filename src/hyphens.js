@@ -13,6 +13,7 @@ export function buildVocabulary(texts) {
 function keepHyphen(left, right, vocabulary) {
   if (vocabulary.has(left + '-' + right)) return true;
   if (vocabulary.has(left + right)) return false;
+  if (left === 'камер' || /^(?:де|таки|нибудь|либо)$/.test(right)) return true;
   // Without evidence, retain English compounds and common Russian hyphenated forms.
   if (/^[a-z]/.test(left)) return true;
   if (/^(?:кое|вице|бизнес|онлайн|интернет|блок|мастер|северо|юго|горно|водно|светло|т[её]мно|серо)$/.test(left)) return true;

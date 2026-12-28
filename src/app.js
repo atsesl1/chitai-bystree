@@ -3,7 +3,7 @@ import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
 import { createPreparation } from './prepare.js';
-import { scienceSummary } from './science.js';
+import { analyzeScience, scienceSummary, upgradeFiction } from './science.js';
 import { textSource } from './text.js';
 
 const get = id => document.getElementById(id);
@@ -20,6 +20,7 @@ const rhythmKey = 'chitai:rhythm';
 let bookmark;
 let activeId;
 let currentImport;
+let upgrading;
 let generation = 0;
 let restoring;
 let position;
@@ -99,6 +100,7 @@ function showWelcome() {
 
 function clearImport() {
   generation++;
+  upgrading?.abort();
   void player.setSource(null);
   bookmark = position = activeId = pdf = null;
   preparation.setPdf(null);
@@ -166,7 +168,22 @@ async function importPdf(file, book, automatic = false, repair) {
       if (source.id) bookmark = openBookmark(source.id, source.count, localStorage, storageWarning);
       else storageWarning();
     } catch { storageWarning(); }
-    if (bookmark?.needsRecount) {
+    const old = bookmark?.plan;
+    if (old?.mode === 'book' && old.science?.fiction && !old.science.running) {
+      showImportStatus('Уточняем границы книги и сноски…', true);
+      upgrading = new AbortController();
+      try {
+        const data = await analyzeScience(source, upgrading.signal);
+        if (ticket !== generation) return;
+        const updated = upgradeFiction(old, bookmark.position, data);
+        if (updated) bookmark.setPlan(updated.plan, updated.position);
+      } catch {
+        if (ticket !== generation) return;
+        showImportStatus('Не удалось обновить разметку. Открываем книгу с прежними настройками.');
+      }
+      upgrading = null;
+      if (importStatus.hasAttribute('data-busy')) showImportStatus('');
+    } else if (bookmark?.needsRecount) {
       showImportStatus('Пересчитываем основной текст…', true);
       const { plan } = bookmark;
       const layouts = [];

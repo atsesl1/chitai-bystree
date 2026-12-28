@@ -1,4 +1,4 @@
-import { analyzeScience, endsAfter, fictionPlan, scienceSummary, scientificPlan, withoutScience } from './science.js';
+import { analyzeScience, endsAfter, fictionPlan, pageLayout, scienceSummary, scientificPlan, withoutScience } from './science.js';
 import { preparedText } from './reading-plan.js';
 import { remainingTime } from './player.js';
 import { element } from './dom.js';
@@ -20,7 +20,7 @@ export function updateScienceTotals(pdf, plan) {
 }
 
 // Review source ranges, including restored ones, so either choice can be reversed.
-function reviewBlocks(data, plan, customStart, canEnd) {
+export function reviewBlocks(data, plan, customStart) {
   const profile = plan.science;
   const rows = [];
   if (plan.mode !== 'book') return rows;
@@ -33,13 +33,19 @@ function reviewBlocks(data, plan, customStart, canEnd) {
   if (!customStart && intro) {
     const { page, offset } = intro;
     const last = page - Number(!text(page).slice(0, offset).trim().replace(/^(?:введение|introduction)$/iu, '') && page > 1);
-    boundary('intro', page > 1 ? 'Начало книги' : 'До основного текста', 1, last,
-      page === 1 ? text(1).slice(0, offset) : text(1), intro);
+    const example = data.layouts.slice(0, page - 1).find(item => item.text.trim())?.text ?? text(page).slice(0, offset);
+    boundary('intro', page > 1 ? 'Начало книги' : 'До основного текста', 1, last, example, intro);
   }
-  if (profile.fiction) return rows;
-  for (const [key, category] of [['tables', 'Таблица'], ['footnotes', 'Сноска']]) {
+  const end = profile.fiction ? data.fiction.end : data.references;
+  if (endsAfter(end, plan.startPage, plan.startOffset)) {
+    const {page, offset} = end;
+    boundary('references', profile.fiction ? 'После произведения' : 'Список литературы',
+      page, data.layouts.length, text(page).slice(offset), end);
+  }
+  const categories = profile.fiction ? [['illustrations', 'Подпись к иллюстрации']] : [['tables', 'Таблица']];
+  for (const [key, category] of [...categories, ['footnotes', 'Сноска']]) {
     const ranges = profile[key];
-    for (const [n, blocks] of Object.entries(data[key])) {
+    for (const [n, blocks] of Object.entries((profile.fiction ? data.fiction : data)[key])) {
       const page = Number(n);
       const start = profile.intro ?? { page: plan.startPage, offset: plan.startOffset };
       for (const [from, to] of blocks) {
@@ -59,10 +65,6 @@ function reviewBlocks(data, plan, customStart, canEnd) {
       }
     }
   }
-  if (canEnd) {
-    const {page, offset} = data.references;
-    boundary('references', 'Список литературы', page, data.layouts.length, text(page).slice(offset));
-  }
   return rows.sort((a,b) => a.page - b.page);
 }
 
@@ -74,14 +76,15 @@ function showReview(rows, refresh) {
   list.replaceChildren(...rows.map(({ label, page, last, example, omitted, toggle }, i) => {
     const row = element('div');
     const head = element('div', 'skip-head');
-    const title = pages(page, last) + ' · ' + label;
+    const number = label === 'Сноска' && /^\d{1,3}(?=\s)/u.exec(example)?.[0];
+    const title = pages(page, last) + ' · ' + label + (number ? ' ' + number : '');
     const action = omitted ? 'Вернуть' : 'Пропустить';
     const button = element('button', 'text-button', action, {
       type: 'button', 'aria-label': action + ' · ' + title, 'data-skip': i,
     });
     button.onclick = () => { toggle(); refresh(); };
     head.append(element('strong', '', title), button);
-    const sample = example.trim().replace(/\s+/gu, ' ');
+    const sample = example.slice(number ? number.length : 0).trim().replace(/\s+/gu, ' ');
     row.append(head, element('p', '', sample.length > 100 ? sample.slice(0, 99).trimEnd() + '…' : sample));
     return row;
   }));
@@ -145,7 +148,6 @@ export function openScience(pdf, plan, speed, initial = false, position) {
     const literature = fictionPlan(plan, data);
     let next = (plan.science ? plan.science.fiction : book && data.fiction.suggested) ? literature : study;
     const customStart = plan.startPage !== 1 || plan.startOffset !== 0;
-    const canEnd = endsAfter(data.references, plan.startPage, plan.startOffset);
     status.textContent = '';
     get('content').textContent = book ? 'Основной текст' : 'Выбранные фрагменты';
     const fiction = get('fiction');
@@ -190,11 +192,13 @@ export function openScience(pdf, plan, speed, initial = false, position) {
         pages(firstPage, stats.lastPage) + ' · ' + wordCount(stats.total) + ' · ≈\u00a0' + remainingTime(stats.total, speed).replaceAll(' ', '\u00a0') :
         'Для чтения не осталось слов. Измените настройки.';
       get('excerpt').textContent = stats.excerpt;
-      const rows = reviewBlocks(data, next, customStart, canEnd);
+      const rows = reviewBlocks(data, next, customStart);
       showReview(rows, refresh);
       const missing = rows.filter(row => row.omitted);
       const labels = [...new Set(missing.map(row => ({
         'Начало книги': 'вводных страниц', 'До основного текста': 'вступительных сведений',
+        'После произведения': 'материалов после произведения',
+        'Подпись к иллюстрации': 'подписей к иллюстрациям',
         'Список литературы': 'списка литературы', 'Таблица': 'таблиц', 'Схема': 'схем', 'Сноска': 'сносок',
       }[row.label])))];
       if (book && next.science.chapters) {
@@ -209,7 +213,7 @@ export function openScience(pdf, plan, speed, initial = false, position) {
       anchor.textContent = '';
       if (position && Number.isSafeInteger(position.offset) && stats.total) {
         const offsets = [], continuations = new Map();
-        preparedText(data.layouts[position.page - 1], position.page, next, offsets, continuations);
+        preparedText(pageLayout(data.layouts, position.page), position.page, next, offsets, continuations);
         if (!offsets.includes(position.offset) && !continuations.has(position.offset)) {
           anchor.textContent = stats.lastPage > position.page || offsets.some(n => n > position.offset)
             ? 'Закладка попала в пропуск. Продолжим со следующего доступного слова.'

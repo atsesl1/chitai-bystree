@@ -25,6 +25,10 @@ function validScience(profile, count) {
     (profile.chapters == null || ranges(profile.chapters)) &&
     (profile.tables == null || ranges(profile.tables)) &&
     (profile.footnotes == null || ranges(profile.footnotes)) &&
+    (profile.running == null || validRanges(profile.running, count)) &&
+    (profile.illustrations == null || validRanges(profile.illustrations, count)) &&
+    (profile.pageSplits == null || Object.entries(profile.pageSplits).every(([page, s]) =>
+      pageNumber(Number(page), count - 1) && offset(s?.offset) && offset(s.from) && offset(s.until) && s.from < s.until)) &&
     (profile.citations == null || ranges(profile.citations)) &&
     (profile.scripts == null || typeof profile.scripts === 'boolean') &&
     (profile.fiction == null || typeof profile.fiction === 'boolean') &&

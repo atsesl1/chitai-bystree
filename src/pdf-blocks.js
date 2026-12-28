@@ -142,12 +142,14 @@ export function markTables(rows) {
   }
 }
 
-function footnoteEnd(lines, i, body, left, bottom) {
+const noteLabel = /^(\d{1,3}|[*†‡]{1,3})[.)]?(?:\s+|$)/u;
+
+function footnoteEnd(lines, i, body, left, bottom, paired = false) {
   const first = lines[i];
-  if (!i || first.y > bottom || Math.abs(first.spans[0].x - left) > body ||
-      lines[i - 1].y - first.y < 1.6 * body || first.height >= body * 0.95) return;
-  const marker = /^(?:\d{1,2}|[*†‡]{1,3})(?:[.)])?(?:\s+|$)/u.exec(first.spans[0].text.trim());
-  if (!marker) return;
+  if (!i || first.y > bottom || Math.abs(first.spans[0].x - left) > body * (paired ? 2 : 1) ||
+      (!paired && lines[i - 1].y - first.y < 1.6 * body) || first.height >= body * 0.95) return;
+  const marker = noteLabel.exec(first.spans[0].text.trim());
+  if (!marker || (!paired && /^\d{3}/u.test(marker[1]))) return;
   let end = i;
   if (marker[0] === first.value) {
     const next = lines[i + 1];
@@ -163,10 +165,63 @@ function footnoteEnd(lines, i, body, left, bottom) {
     const next = lines[end + 1];
     const distance = lines[end].y - next.y;
     if (distance <= 0 || distance > size * 1.65 || Math.abs(next.height - size) > 0.5 ||
-        /^\d+$/.test(next.value)) break;
+        /^\d+$/.test(next.value) || (paired && noteLabel.test(next.spans[0].text.trim()))) break;
     end++;
   }
   return end;
+}
+
+// OCR can flatten a superscript onto the baseline. Require an editorial page
+// reference, a separate note block and a unique number touching punctuation.
+function printedMarker(lines, i, body, label, note) {
+  if (!/^\d+$/u.test(label) || lines[i - 1].y - lines[i].y < body * 1.6 ||
+      !/см\.\s*(?:с|стр)\.\s*\d+(?:\s*[-–—]\s*\d+)?\s*\)?\.?$/iu.test(note)) return;
+  let ref;
+  for (let j = 0; j < i; j++) {
+    const line = lines[j];
+    if (line.height < body * .95) continue;
+    for (const match of line.value.matchAll(/\p{L}[.!?…»](\d{1,3})(?=\s|$)/gu)) {
+      if (match[1] !== label) continue;
+      if (ref) return;
+      ref = { offset: line.start + match.index + match[0].length - label.length };
+    }
+  }
+  return ref;
+}
+
+// A small block at the foot of a novel can be a letter or a dateline. Check
+// for a matching reference as well as type size and position.
+function pairedNotes(lines, body, left, bottom) {
+  const markers = new Map();
+  const pairs = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.y <= bottom) {
+      const label = noteLabel.exec(line.spans[0].text.trim())?.[1];
+      const end = label && footnoteEnd(lines, i, body, left, bottom, true);
+      if (end != null) {
+        const note = lines.slice(i, end + 1).map(l => l.value).join(' ');
+        const ref = markers.has(label) ? markers.get(label) : printedMarker(lines, i, body, label, note);
+        if (ref && !/(?:прим(?:ечание|еч)?\.?\s+(?:самого\s+)?авт(?:ора|\.)|от автора|author['’]s note)/iu.test(note)) {
+          pairs.push({ from: ref.offset, to: ref.offset + label.length, note: line.start, end: lines[end].end });
+        }
+        markers.delete(label);
+        i = end;
+        continue;
+      }
+    }
+    for (const span of line.spans) {
+      const label = span.text.trim();
+      if (span.height > body * .85 || !/^(?:\d{1,3}|[*†‡]{1,3})$/u.test(label)) continue;
+      const raised = [line, lines[i + 1]].some(row => row?.spans.some(base => {
+        const h = base.height;
+        return h >= body * .85 && span.height <= h * .82 && Math.abs(span.x - base.end) <= h * .2 &&
+          span.y - base.y >= h * .1 && span.y - base.y <= h * .6;
+      }));
+      if (raised) markers.set(label, markers.has(label) ? null : span);
+    }
+  }
+  return pairs;
 }
 
 const superscript = '⁰¹²³⁴⁵⁶⁷⁸⁹';
@@ -222,12 +277,33 @@ export function pageDetails(lines, height) {
       if (script) scripts.push(script);
     }
   }
-  return { tables, footnotes, scripts, diagramStarts };
+  const noteMarkers = body > 0 ? pairedNotes(lines, body, left, bottom) : [];
+  return { tables, footnotes, scripts, diagramStarts, noteMarkers };
 }
 
-export function scriptPieces(layout, start, end) {
+export function scriptPieces(layout, start, end, omittedNotes) {
   const events = [];
+  // PDF extraction can put several raised references on their own row.
+  // Drop only the markers of omitted notes, preserving all original offsets.
+  const hidden = omittedNotes?.length ? new Set() : null;
+  if (hidden) {
+    for (const marker of layout.noteMarkers ?? []) {
+      const from = Math.max(start, marker.from);
+      const to = Math.min(end, marker.to);
+      if (from >= to || !omittedNotes.some(([a]) => a === marker.note)) continue;
+      hidden.add(marker.from);
+      const previous = events.at(-1);
+      if (previous && previous.skipTo < from && /^[ \t]+$/.test(layout.text.slice(previous.skipTo, from))) {
+        previous.skipTo = to;
+      } else events.push({ index: from, skipTo: to });
+    }
+    for (const event of events) {
+      if (event.index > start && event.skipTo < end && layout.text[event.index - 1] === '\n' &&
+          layout.text[event.skipTo] === '\n' && layout.text[event.index - 2] !== '-') event.skipTo++;
+    }
+  }
   for (const { from, to, at, prefix, value } of layout.scripts ?? []) {
+    if (hidden?.has(from)) continue;
     const anchor = prefix ? at : at - 1;
     if (from < start || to > end || anchor < start || anchor >= end) continue;
     events.push({ index: from, skipTo: to }, { index: at, piece: { start: from, end: to, value, prefix } });

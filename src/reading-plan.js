@@ -105,10 +105,12 @@ function preparedGroups({ text, captions = [], headers = [], runningEnd = 0 }, p
     ...(plan.captions ? captions : []),
     ...(plan.headers ? headers.filter(([a,b]) => !plan.science?.fiction ||
       (a === 0 ? b <= runningEnd : /^\d{1,3}$/.test(text.slice(a,b)))) : []),
+    ...(plan.headers && plan.science?.fiction ? plan.science.running?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.abstracts?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.chapters?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.tables?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.footnotes?.[page] ?? [] : []),
+    ...(plan.mode === 'book' ? plan.science?.illustrations?.[page] ?? [] : []),
     ...(plan.mode === 'book' && plan.brackets !== 'keep' ? plan.science?.citations?.[page] ?? [] : []),
     ...bracketRanges(text, plan.brackets, !!plan.science),
   ]);
@@ -131,16 +133,57 @@ export function preparedRanges(layout, page, plan) {
   return preparedGroups(layout, page, plan).flat();
 }
 
+// Attach the second half of a split word to its first PDF offset. Both
+// pages derive the same decision from the visible ranges, even after undo.
+export function pageJoin(left, right, page, plan, confirm) {
+  if (!left || !right || !plan.science?.fiction || !plan.science.joins || plan.mode !== 'book') return;
+  const end = preparedRanges(left, page, plan).findLast(range => /\S/u.test(left.text.slice(...range)));
+  if (!end) return;
+  const a = /([\p{L}]+)([-‐‑\u00ad]?)\s*$/u.exec(left.text.slice(...end));
+  if (!a || plan.omit[page]?.some(([, to]) => to > end[0] + a.index)) return;
+  const offset = end[0] + a.index;
+  const verified = plan.science.pageSplits?.[page];
+  if ((confirm && a[2]) || (!a[2] && !confirm && verified?.offset !== offset)) return;
+  const start = preparedRanges(right, page + 1, plan).find(range => /\S/u.test(right.text.slice(...range)));
+  if (!start) return;
+  const b = /^\s*((\p{Ll}+)[,.;:!?»”…)"]*)(?=\s|$)/u.exec(right.text.slice(...start));
+  if (!b || plan.omit[page + 1]?.some(([from]) => from < start[0] + b[0].length)) return;
+  const until = start[0] + b[0].length;
+  const from = until - b[1].length;
+  let cut = offset + a[1].length;
+  if (a[2]) {
+    const [join] = hyphenJoins(a[0].trim() + '\n' + b[1]);
+    if (!join) return;
+    cut = offset + join[0];
+  } else if (confirm ? !confirm(a[1], b[2]) : verified.until !== until || verified.from !== from) return;
+  return { offset, cut, tail: b[1], from, until };
+}
+
+export async function readingLayout(pdf, page, plan, headers = !!plan.headers) {
+  const layout = await pdf.getLayout(page, headers);
+  if (!plan.science?.fiction || !plan.science.joins || plan.mode !== 'book') return layout;
+  const nearby = async n => {
+    if (n > 0 && n <= pdf.count) {
+      try { return await pdf.getLayout(n, headers); } catch { /* Let the player report errors on that page. */ }
+    }
+  };
+  const [previous, next] = await Promise.all([nearby(page - 1), nearby(page + 1)]);
+  return { ...layout, previous, next };
+}
+
 export function preparedText(layout, page, plan, offsets, continuations) {
   const joins = plan.science?.joins?.[page] ?? [];
+  const before = pageJoin(layout.previous, layout, page - 1, plan);
+  const after = pageJoin(layout, layout.next, page, plan);
+  const notes = plan.science?.fiction && plan.mode === 'book' ? plan.science.footnotes?.[page] : undefined;
   return preparedGroups(layout, page, plan).map(parts => {
     // Only join inside a continuous selection. Neither a manual omission nor a filter may glue two words.
     const positions = [];
     const prefixes = new Set();
     const joined = new Set();
     function piece(from, to) {
-      const scripted = plan.science?.scripts && layout.scripts?.length;
-      const spans = scripted ? scriptPieces(layout, from, to) :
+      const scripted = plan.science?.scripts && (layout.scripts?.length || notes?.length && layout.noteMarkers?.length);
+      const spans = scripted ? scriptPieces(layout, from, to, notes) :
         [{ start: from, value: layout.text.slice(from, to) }];
       let text = spans.map(span => span.value).join('');
       // Reattaching an index can uncover a line break previously split by a stray digit.
@@ -160,6 +203,9 @@ export function preparedText(layout, page, plan, offsets, continuations) {
       return text;
     }
     let result = parts.map(([start, end]) => {
+      if (before) start = Math.max(start, before.until);
+      if (after) end = Math.min(end, after.cut);
+      if (start >= end) return '';
       let cursor = start;
       let value = '';
       for (const [a, b] of joins) {
@@ -197,7 +243,7 @@ export function preparedText(layout, page, plan, offsets, continuations) {
         i += word.length;
       }
     }
-    return result;
+    return after ? result + after.tail : result;
   }).filter(Boolean).join('\n');
 }
 
@@ -211,7 +257,7 @@ export function plannedSource(pdf, plan) {
 
   async function getPage(page, offsets, continuations) {
     if (!includesPage(plan, page)) return '';
-    const layout = await pdf.getLayout(page, !!plan.headers);
+    const layout = await readingLayout(pdf, page, plan);
     if (prepared) return preparedText(layout, page, plan, offsets, continuations);
     // Preserve the exact tokenization of unfiltered 1.x bookmarks.
     if (offsets) {
