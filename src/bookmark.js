@@ -23,6 +23,10 @@ function validScience(profile, count) {
   const { totals } = profile;
   return point(profile.intro) && point(profile.references) && ranges(profile.abstracts) && ranges(profile.joins) &&
     (profile.chapters == null || ranges(profile.chapters)) &&
+    (profile.tables == null || ranges(profile.tables)) &&
+    (profile.footnotes == null || ranges(profile.footnotes)) &&
+    (profile.theory == null || (validRanges(profile.theory, count) && Object.keys(profile.theory).length)) &&
+    (profile.scripts == null || typeof profile.scripts === 'boolean') &&
     (totals == null || (Array.isArray(totals) && totals.length === count + 1 && totals[0] === 0 &&
       totals.every((value, i) => offset(value) && (!i || totals[i - 1] <= value)))) &&
     ['keep', 'sources', 'all'].includes(profile.before?.brackets) &&
@@ -66,6 +70,7 @@ export function openBookmark(id, count, storage, onWriteError) {
     }
   }
   return {
+    existing: !!raw,
     get plan() { return plan; },
     get position() { return position; },
     setPlan(next, anchor = null) {

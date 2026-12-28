@@ -1,4 +1,6 @@
 import { pageTokens, wordsFrom } from './text.js';
+import { scriptPieces } from './pdf-blocks.js';
+import { hyphenJoins } from './hyphens.js';
 
 export function newPlan() {
   return { mode: 'book', startPage: 1, startOffset: 0, include: {}, omit: {}, brackets: 'keep', captions: false, headers: false, science: null };
@@ -58,6 +60,7 @@ export function bookStart(plan) {
 
 export function includesPage(plan, page) {
   if (plan.mode === 'fragments') return Boolean(plan.include[page]?.length);
+  if (plan.science?.theory && !plan.science.theory[page]) return false;
   const end = plan.science?.references;
   return page >= bookStart(plan).page && (!end || page < end.page || (page === end.page && end.offset > 0));
 }
@@ -66,14 +69,18 @@ function preparedGroups({ text, captions = [], headers = [] }, page, plan) {
   if (!includesPage(plan, page)) return [];
   const first = bookStart(plan);
   const last = plan.science?.references;
+  const start = page === first.page ? first.offset : 0;
+  const end = page === last?.page ? last.offset : text.length;
   const chosen = plan.mode === 'fragments' ? plan.include[page] :
-    [[page === first.page ? first.offset : 0, page === last?.page ? last.offset : text.length]];
+    plan.science?.theory?.[page]?.map(([a,b]) => [Math.max(a, start), Math.min(b, end)]) ?? [[start, end]];
   const gaps = mergeRanges([
     ...(plan.mode === 'book' ? plan.omit[page] ?? [] : []),
     ...(plan.captions ? captions : []),
     ...(plan.headers ? headers : []),
     ...(plan.mode === 'book' ? plan.science?.abstracts?.[page] ?? [] : []),
     ...(plan.mode === 'book' ? plan.science?.chapters?.[page] ?? [] : []),
+    ...(plan.mode === 'book' ? plan.science?.tables?.[page] ?? [] : []),
+    ...(plan.mode === 'book' ? plan.science?.footnotes?.[page] ?? [] : []),
     ...bracketRanges(text, plan.brackets, !!plan.science),
   ]);
   return chosen.map(([start, end]) => {
@@ -99,50 +106,78 @@ export function preparedText(layout, page, plan, offsets, continuations) {
   const joins = plan.science?.joins?.[page] ?? [];
   return preparedGroups(layout, page, plan).map(parts => {
     // Only join inside a continuous selection. Neither a manual omission nor a filter may glue two words.
-    const pieces = [];
+    const positions = [];
+    const prefixes = new Set();
     const joined = new Set();
-    const result = parts.map(([start, end]) => {
+    function piece(from, to) {
+      const scripted = plan.science?.scripts && layout.scripts?.length;
+      const spans = scripted ? scriptPieces(layout, from, to) :
+        [{ start: from, value: layout.text.slice(from, to) }];
+      let text = spans.map(span => span.value).join('');
+      // Reattaching an index can uncover a line break previously split by a stray digit.
+      const breaks = scripted && plan.science.joins && text.includes('-\n\n')
+        ? hyphenJoins(text.replace(/-\n\n/gu, '- \n')).filter(([a,b]) => text.slice(a,b).includes('\n\n')) : [];
+      if (offsets) {
+        let pos = 0;
+        for (const {start, value, prefix} of spans) {
+          for (let k = 0; k < value.length; k++, pos++) {
+            if (/[\s\u00ad]/.test(value[k]) || breaks.some(([a]) => a === pos)) continue;
+            if (prefix) prefixes.add(start + k);
+            positions.push(start + k);
+          }
+        }
+      }
+      for (const [a,b] of breaks.reverse()) text = text.slice(0, a) + text.slice(b);
+      return text;
+    }
+    let result = parts.map(([start, end]) => {
       let cursor = start;
       let value = '';
       for (const [a, b] of joins) {
         if (a <= cursor || b >= end || !/^[-\u2010\u2011\u00ad]?[ \t\u00a0]*\r?\n[ \t\u00a0]*$/.test(layout.text.slice(a, b))) continue;
-        value += layout.text.slice(cursor, a);
-        pieces.push([cursor, a]);
+        value += piece(cursor, a);
         joined.add(b);
         cursor = b;
       }
-      pieces.push([cursor, end]);
-      return value + layout.text.slice(cursor, end);
+      return value + piece(cursor, end);
     })
       .join(' ').replace(plan.science ? /\s+([,.;:!?])/gu : /[^\S\n]+([,.;:!?])/gu, '$1').trim();
+    // Keep operators and units with the terms they qualify instead of flashing a lone sign.
+    if (plan.science?.scripts) {
+      result = result.replace(/([«([])\s+(?=\S)/gu, '$1')
+        .replace(/(\d)\s+([%‰])/gu, '$1$2')
+        .replace(/(\S)[ \t]+([–—])(?=\s)/gu, '$1$2')
+        .replace(/^([–—•▪])[ \t]+(?=\S)/gmu, '$1')
+        .replace(/(\S)[ \t]+([/<>])[ \t]+(?=\S)/gu, '$1$2')
+        .replace(/([<>№])[ \t]+(?=\d)/gu, '$1');
+    }
     if (offsets) {
-      // Whitespace and soft hyphens can vanish, but visible characters keep their PDF order.
-      const positions = [];
-      for (const [from, to] of pieces) {
-        for (let index = from; index < Math.min(to, layout.text.length); index++) {
-          if (!/[\s\u00ad]/.test(layout.text[index])) positions.push(index);
-        }
-      }
+      // The base letter anchors a word even when a superscript moves in front of it.
       let i = 0;
       for (const word of wordsFrom(result)) {
-        if (continuations && joined.size) {
-          for (let j = i + 1; j < i + word.length; j++) {
-            if (joined.has(positions[j])) continuations.set(positions[j], offsets.length);
+        let anchor = i;
+        if (continuations && (joined.size || plan.science?.scripts)) {
+          for (let j = i; j < i + word.length; j++) {
+            if (prefixes.has(positions[j]) && anchor === j && j + 1 < i + word.length) anchor++;
+            if (joined.has(positions[j]) || plan.science?.scripts && (j > i || prefixes.has(positions[j]))) {
+              continuations.set(positions[j], offsets.length);
+            }
           }
         }
-        offsets.push(positions[i]);
+        offsets.push(positions[anchor]);
         i += word.length;
       }
     }
     return result;
-  }).filter(Boolean).join('\n');
+  }).filter(Boolean).join(plan.mode === 'book' && plan.science?.theory ? '\n\n' : '\n');
 }
 
 export function plannedSource(pdf, plan) {
   const selected = plan.mode === 'fragments' ? Object.keys(plan.include).map(Number) : null;
-  const firstPage = selected ? selected[0] : bookStart(plan).page;
+  const theory = !selected && plan.science?.theory ? Object.keys(plan.science.theory).map(Number) : null;
+  const firstPage = selected ? selected[0] : Math.max(bookStart(plan).page, theory?.[0] ?? 1);
   const end = !selected && plan.science?.references;
-  const lastPage = end ? end.page - Number(!end.offset) : pdf.count;
+  const lastPage = Math.min(end ? end.page - Number(!end.offset) : pdf.count, theory?.at(-1) ?? pdf.count);
   const prepared = Boolean(plan.science || selected || firstPage !== 1 || plan.startOffset || plan.headers ||
     plan.captions || plan.brackets !== 'keep' || Object.keys(plan.omit).length);
 

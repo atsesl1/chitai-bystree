@@ -1,9 +1,15 @@
 import { analyzeScience, endsAfter, scienceSummary, scientificPlan, withoutScience } from './science.js';
+import { preparedText } from './reading-plan.js';
 import { remainingTime } from './player.js';
+import { element } from './dom.js';
 
 const cache = new WeakMap();
 const format = number => number.toLocaleString('ru-RU');
+const plurals = new Intl.PluralRules('ru');
+const wordCount = n => format(n) + '\u00a0' + ({ one: 'слово', few: 'слова' }[plurals.select(n)] ?? 'слов');
 const count = ranges => Object.values(ranges).reduce((sum, list) => sum + list.length, 0);
+const pages = (a, b = a) => 'Стр. ' + a + (b > a ? '–' + b : '');
+const get = key => document.getElementById('science-' + key);
 
 // A manual edit can change the number of words. Reuse an existing analysis without forcing a new scan.
 export function updateScienceTotals(pdf, plan) {
@@ -13,61 +19,139 @@ export function updateScienceTotals(pdf, plan) {
   }
 }
 
-export function openScience(pdf, plan, speed) {
-  const get = key => document.getElementById('science-' + key);
+// Review source ranges, including restored ones, so either choice can be reversed.
+function reviewBlocks(data, plan, customStart, canEnd) {
+  const profile = plan.science;
+  const rows = [];
+  if (plan.mode !== 'book') return rows;
+  const text = n => data.layouts[n - 1].text;
+  function boundary(key, label, page, last, example) {
+    rows.push({ label, page, last, example, omitted: !!profile[key],
+      toggle: () => { profile[key] = profile[key] ? null : data[key]; } });
+  }
+  if (!profile.theory && !customStart && data.intro) {
+    const { page, offset } = data.intro;
+    const last = page - Number(!text(page).slice(0, offset).trim().replace(/^(?:введение|introduction)$/iu, '') && page > 1);
+    boundary('intro', page > 1 ? 'Начало книги' : 'До основного текста', 1, last,
+      page === 1 ? text(1).slice(0, offset) : text(1));
+  }
+  for (const [key, label] of [['tables', 'Таблица'], ['footnotes', 'Сноска']]) {
+    const ranges = profile[key];
+    for (const [n, blocks] of Object.entries(data[key])) {
+      const page = Number(n);
+      const start = profile.intro ?? { page: plan.startPage, offset: plan.startOffset };
+      for (const [from, to] of blocks) {
+        if (endsAfter(start, page, to - 1) || profile.references && !endsAfter(profile.references, page, from)) continue;
+        if (profile.theory && !profile.theory[n]?.some(([a,b]) => a < to && b > from)) continue;
+        const matches = ([a,b]) => a === from && b === to;
+        rows.push({ label, page, example: text(page).slice(from, to), omitted: !!ranges[n]?.some(matches),
+          toggle() {
+            if (ranges[n]?.some(matches)) {
+              ranges[n] = ranges[n].filter(pair => !matches(pair));
+              if (!ranges[n].length) delete ranges[n];
+            } else {
+              (ranges[n] ??= []).push([from, to]);
+              ranges[n].sort((a,b) => a[0] - b[0]);
+            }
+          } });
+      }
+    }
+  }
+  if (!profile.theory && canEnd) {
+    const {page, offset} = data.references;
+    boundary('references', 'Список литературы', page, data.layouts.length, text(page).slice(offset));
+  }
+  return rows.sort((a,b) => a.page - b.page);
+}
+
+function showReview(rows, refresh) {
+  const list = get('skips');
+  const review = get('review');
+  review.hidden = !rows.length;
+  const active = document.activeElement?.dataset.skip;
+  list.replaceChildren(...rows.map(({ label, page, last, example, omitted, toggle }, i) => {
+    const row = element('div');
+    const head = element('div', 'skip-head');
+    const title = pages(page, last) + ' · ' + label;
+    const action = omitted ? 'Вернуть' : 'Пропустить';
+    const button = element('button', 'text-button', action, {
+      type: 'button', 'aria-label': action + ' · ' + title, 'data-skip': i,
+    });
+    button.onclick = () => { toggle(); refresh(); };
+    head.append(element('strong', '', title), button);
+    const sample = example.trim().replace(/\s+/gu, ' ');
+    row.append(head, element('p', '', sample.length > 100 ? sample.slice(0, 99).trimEnd() + '…' : sample));
+    return row;
+  }));
+  if (active !== undefined) list.children[active]?.querySelector('button').focus({ preventScroll: true });
+}
+
+export function openScience(pdf, plan, speed, initial = false, position) {
   const dialog = get('dialog');
   const controller = new AbortController();
   const { signal } = controller;
   const actions = dialog.querySelector('.science-actions');
-  get('apply').textContent = document.getElementById('plan-dialog').open ? 'Готово' : 'Применить';
+  const editing = document.getElementById('plan-dialog').open;
   const status = get('status');
   const progress = get('progress');
   const options = get('options');
-  const pageInfo = page => 'Стр. ' + page;
-  let result = null;
-  const closed = new Promise(resolve => dialog.addEventListener('close', () => {
+  let settle;
+  const closed = new Promise(resolve => { settle = resolve; });
+  function complete(result) {
     controller.abort();
     get('excerpt').textContent = '';
-    resolve(result);
-  }, { once: true }));
+    get('skips').replaceChildren();
+    settle(result);
+  }
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) complete(null);
+  }, { signal });
 
   function finish(next, previewPage) {
-    result = { plan: next, previewPage };
     dialog.close();
+    // Commit on this interaction, without waiting for a later dialog close event.
+    complete({ plan: next, previewPage });
   }
+  get('title').textContent = initial ? 'Подготовка PDF' : 'Научный текст';
   get('disable').hidden = !plan.science;
   get('disable').addEventListener('click', () => finish(withoutScience(plan)), { signal });
+  get('original').hidden = !initial;
+  get('original').addEventListener('click', () => dialog.close(), { signal });
+  get('settings').open = get('review').open = false;
   actions.hidden = options.hidden = true;
-  progress.hidden = false;
-  progress.max = pdf.count;
-  progress.value = 0;
-  status.textContent = 'Анализируем PDF на этом устройстве…';
   dialog.showModal();
   get('scroll').scrollTop = 0;
 
   async function prepare() {
+    get('retry').hidden = true;
+    progress.hidden = false;
+    progress.max = pdf.count;
+    progress.value = 0;
+    status.textContent = 'Проверяем страницы на устройстве…';
     const data = cache.get(pdf) ?? await analyzeScience(pdf, signal, page => {
       progress.value = page;
-      status.textContent = 'Анализируем на устройстве · стр. ' + page + ' из ' + pdf.count;
+      status.textContent = 'Проверяем PDF · стр. ' + page + ' из ' + pdf.count;
     });
     if (signal.aborted || !dialog.open) return;
     cache.set(pdf, data);
     progress.hidden = true;
     if (!data.original) {
-      status.textContent = 'В PDF нет текста для чтения. Для скана нужен файл с распознанным текстом.';
+      status.textContent = 'Не нашли текст для чтения. Для скана нужен PDF с распознанным текстом.';
       return;
     }
     const next = scientificPlan(plan, data);
     const book = plan.mode === 'book';
-    const note = get('note');
     const customStart = plan.startPage !== 1 || plan.startOffset !== 0;
     const canEnd = endsAfter(data.references, plan.startPage, plan.startOffset);
     status.textContent = '';
-    note.textContent = !book ? 'Сохраним только выбранные вручную фрагменты.' :
-      customStart ? 'Сохраним выбранное вами начало на стр. ' + plan.startPage + '.' :
-      !data.intro && !canEnd ? 'Границы не найдены. Сохраним ваш выбор страниц.' :
-      data.referenceCount > 1 && canEnd ? 'Можно остановиться перед последним из ' + data.referenceCount + ' списков литературы.' : '';
-
+    get('mode').hidden = !book || !(data.theory || next.science.theory);
+    const theory = next.science.theory ?? data.theory;
+    for (const id of ['body', 'theory']) {
+      get(id).addEventListener('click', () => {
+        next.science.theory = id === 'theory' ? theory : null;
+        refresh();
+      }, { signal });
+    }
     function option(key, visible, hint) {
       const field = get(key);
       field.parentElement.hidden = !visible;
@@ -77,8 +161,6 @@ export function openScience(pdf, plan, speed) {
         next.science[key] = field.checked ? data[key] : null;
       }, { signal });
     }
-    option('intro', book && data.intro && !customStart, pageInfo(data.intro?.page));
-    option('references', book && canEnd, pageInfo(data.references?.page));
     option('chapters', book && data.chapterCount, format(data.chapterCount));
     option('abstracts', book && count(data.abstracts), format(count(data.abstracts)));
     option('joins', count(data.joins), format(count(data.joins)));
@@ -89,13 +171,39 @@ export function openScience(pdf, plan, speed) {
       next.brackets = get('brackets').value;
       next.captions = get('captions').checked;
       next.headers = get('headers').checked;
+      const selected = book && !!next.science.theory;
+      get('selection').hidden = !selected;
+      get('theory').setAttribute('aria-pressed', String(selected));
+      get('body').setAttribute('aria-pressed', String(!selected));
       const stats = scienceSummary(data.layouts, next);
       next.science.totals = stats.totals;
       firstPage = stats.firstPage;
       get('summary').textContent = stats.total ?
-        format(stats.total) + ' из ' + format(data.original) + ' слов · ≈ ' + remainingTime(stats.total, speed) :
+        pages(firstPage, stats.lastPage) + ' · ' + wordCount(stats.total) + ' · ≈\u00a0' + remainingTime(stats.total, speed).replaceAll(' ', '\u00a0') :
         'Для чтения не осталось слов. Измените настройки.';
       get('excerpt').textContent = stats.excerpt;
+      const rows = reviewBlocks(data, next, customStart, canEnd);
+      showReview(rows, refresh);
+      const missing = rows.filter(row => row.omitted);
+      const labels = [...new Set(missing.map(row => ({
+        'Начало книги': 'вводных страниц', 'До основного текста': 'вступительных сведений',
+        'Список литературы': 'списка литературы', 'Таблица': 'таблиц', 'Сноска': 'сносок',
+      }[row.label])))];
+      get('note').textContent = !book ? 'Сохраним только выбранные вручную фрагменты.' :
+        customStart ? 'Сохраним выбранное вами начало на стр. ' + plan.startPage + '.' :
+        labels.length ? 'Без ' + new Intl.ListFormat('ru').format(labels) + '.' : '';
+      const anchor = get('anchor');
+      anchor.textContent = '';
+      if (position && Number.isSafeInteger(position.offset) && stats.total) {
+        const offsets = [], continuations = new Map();
+        preparedText(data.layouts[position.page - 1], position.page, next, offsets, continuations);
+        if (!offsets.includes(position.offset) && !continuations.has(position.offset)) {
+          anchor.textContent = stats.lastPage > position.page || offsets.some(n => n > position.offset)
+            ? 'Закладка попала в пропуск. Продолжим со следующего доступного слова.'
+            : 'После закладки текста не осталось. При применении вернёмся в начало подборки.';
+        }
+      }
+      get('apply').textContent = initial && firstPage ? 'Читать со стр. ' + firstPage : editing ? 'Готово' : 'Применить';
       get('preview').disabled = get('apply').disabled = !stats.total;
       get('hint').textContent = {
         sources: 'Ссылки [12] и (Иванов, 2020) пропустим. Сокращения (СОС) и значения (10 мг/кг) оставим.',
@@ -109,11 +217,15 @@ export function openScience(pdf, plan, speed) {
     refresh();
     options.hidden = actions.hidden = false;
   }
-
-  prepare().catch(() => {
-    if (signal.aborted) return;
-    progress.hidden = true;
-    status.textContent = 'Не удалось подготовить PDF. Ваш выбор сохранён. Закройте окно и попробуйте выбрать фрагменты вручную.';
-  });
+  function run() {
+    prepare().catch(() => {
+      if (signal.aborted) return;
+      progress.hidden = true;
+      status.textContent = 'Не удалось подготовить PDF. Попробуйте ещё раз или выберите фрагменты вручную.';
+      get('retry').hidden = false;
+    });
+  }
+  get('retry').addEventListener('click', run, { signal });
+  run();
   return closed;
 }

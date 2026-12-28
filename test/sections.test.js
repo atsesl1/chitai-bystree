@@ -86,3 +86,27 @@ test('uncertain lists without numbered entries or a clear subsequent heading sta
     ['Список литературы\n1. Книга, 2008.\nТемпература выросла на 2.5. Значения проверили.'],
   ]) assert.deepEqual(chapterReferences(pages), { count: 0, ranges: {} });
 });
+
+test('front matter without an introduction stops before the first chapter only with corroboration', () => {
+  const title = 'Практическое пособие';
+  const credits = 'УДК 631.5\nРецензент\n© Издательство';
+  const toc = 'ОГЛАВЛЕНИЕ\n1. Посев ……… 4\n2. Уборка ……… 11';
+  const first = '  Глава 1. Посев\nСемена высевают весной.';
+  assert.deepEqual(detectSections([title, credits, toc, first]).intro, { page: 4, offset: 2 });
+  assert.deepEqual(detectSections([title, credits, 'Лабораторная работа № 1. Почва']).intro,
+    { page: 3, offset: 0 });
+  assert.equal(detectSections([title, first]).intro, null);
+  assert.equal(detectSections([title, toc, 'Продолжение предыдущей главы']).intro, null);
+  assert.equal(detectSections(['УДК 5\nСтатья о почвах', first]).intro, null);
+});
+
+test('a recommended list adjacent to the final bibliography starts the exclusion at the earlier heading', () => {
+  const list = '4. СПИСОК РЕКОМЕНДУЕМОЙ ЛИТЕРАТУРЫ ДЛЯ\nСАМОСТОЯТЕЛЬНОЙ РАБОТЫ\nОсновная литература:\n1. Автор. Книга.\nМосква, 2024.';
+  const bib = 'Библиографический список\n1. Автор. Книга, 2020.';
+  const pages = ['Текст', 'Результаты', 'Выводы', '  ' + list, bib, 'Выходные данные'];
+  assert.deepEqual(detectSections(pages).references, { page: 4, offset: 2 });
+  assert.equal(detectSections(['Текст', 'Рекомендуемая литература\nВ 2024 году вышла новая книга.']).references, null);
+  assert.equal(detectSections(['Текст', 'Рекомендуемая литература\n1. Какие книги вышли в 2024 году?']).references, null);
+  assert.equal(detectSections(['Текст', list, 'Лабораторная работа 2. Пример']).references, null);
+  assert.deepEqual(detectSections(['Текст', list, 'Глава 2. Почва', bib]).references, { page: 4, offset: 0 });
+});

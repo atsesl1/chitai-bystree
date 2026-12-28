@@ -1,5 +1,8 @@
 // Offsets always refer to the unmodified PDF text; the editor can undo each proposal.
+export { theoryRanges } from './theory.js';
+
 const intro = /^(?:введение|introduction)$/iu;
+const firstChapterHeading = /^(?:(?:глава|chapter)\s+(?:1|I)|(?:лабораторная|практическая) работа\s*(?:№\s*)?1|1[.)])(?:[.:\s]|$)/iu;
 const references = /^(?:список (?:использованн(?:ой|ых) )?(?:литературы(?: и источников)?|источников(?: и литературы)?)|литература|библиография|библиографический список|references|bibliography|literature cited|works cited)$/iu;
 const englishAbstract = /^(?:abstract|summary)(?:$|\s*[:.\-—–])/iu;
 const cyrillic = /[а-яё]{3}/iu;
@@ -8,6 +11,14 @@ const bodyHeading = /^(?:заключение|результаты|обсужд�
 function label(line) {
   return line.trim().replace(/^(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+/iu, '')
     .replace(/[.:]$/u, '').replace(/\s+/gu, ' ').toLowerCase();
+}
+
+function recommendedList(rows, i) {
+  // A numbered, dated citation distinguishes a list from study advice about reading.
+  const heading = rows[i].label;
+  if (!/^(?:список рекомендуемой литературы|рекомендуемая литература)(?: для(?: .*)?)?$/iu.test(heading)) return false;
+  const entries = rows.slice(i + 1, i + 10).map(row => row.value).join('\n');
+  return /^(?:1[.)]|\[1\])\s+\p{Lu}/mu.test(entries) && /(?:19|20)\d{2}(?:[.,)]|$)/mu.test(entries);
 }
 
 function englishRanges(rows, nextPage) {
@@ -47,6 +58,8 @@ function englishRanges(rows, nextPage) {
 
 export function detectSections(texts) {
   let beginning = null;
+  let frontEnd = 0;
+  let firstChapter = null;
   let last = null;
   let lastHeadingPage;
   let referenceCount = 0;
@@ -59,7 +72,15 @@ export function detectSections(texts) {
       index: index + value.search(/\S/u), end: index + value.trimEnd().length, value: value.trim(), label: label(value),
     })).filter(row => row.value);
     const contents = rows.some(row => /^(?:содержание|оглавление|(?:table of )?contents)$/iu.test(row.label));
-    if (contents || rows.filter(row => /(?:\.\s*){3}\d+$/.test(row.value)).length >= 2) continue;
+    const leaders = rows.filter(row => /(?:[.⋯…]\s*){3}\d+$/.test(row.value)).length >= 2;
+    if (page <= Math.min(10, Math.max(4, Math.ceil(texts.length / 2))) && !firstChapter) {
+      if (leaders || (contents && rows.filter(row => /\d+$/u.test(row.value)).length >= 2) ||
+        (/^(?:УДК|ББК)\s+\d/imu.test(text) && /ISBN|©|Рецензент/iu.test(text))) frontEnd = page;
+      else if (frontEnd && page === frontEnd + 1 && !contents && firstChapterHeading.test(rows[0]?.value)) {
+        firstChapter = { page, offset: rows[0].index };
+      }
+    }
+    if (contents || leaders) continue;
     const ranges = englishRanges(rows, texts[index + 1] ?? '');
     if (ranges.length) abstracts[page] = ranges;
     for (const [i, row] of rows.entries()) {
@@ -69,19 +90,21 @@ export function detectSections(texts) {
           beginning = { page, offset: next.index };
         } else if (!next && page < texts.length) beginning = { page, offset: text.length };
       }
-      if (references.test(row.label)) {
-        const runningHead = !i && lastHeadingPage === page - 1;
+      if (references.test(row.label) || recommendedList(rows, i)) {
+        const runningHead = !i && !continued && lastHeadingPage === page - 1;
         lastHeadingPage = page;
         if (runningHead) continue;
         last = { page, offset: row.index };
         referenceCount++;
         continued = false;
       } else if (last && (intro.test(row.label) || bodyHeading.test(row.label) ||
+        /^(?:лабораторная|практическая) работа\s*(?:№\s*)?\d+/iu.test(row.label) ||
         (i < 6 && page > last.page && /^\d+\.\d+\.?\s+\p{Lu}/u.test(row.value)))) {
         continued = true;
       }
     }
   }
+  beginning ??= firstChapter;
   // An isolated bibliography in a chapter is not the end of the document.
   if (last && (continued || (last.page === 1 && last.offset === 0) || lastHeadingPage < texts.length * 0.6 || (beginning &&
     (last.page < beginning.page || last.page === beginning.page && last.offset <= beginning.offset)))) last = null;

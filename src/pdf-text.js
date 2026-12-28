@@ -1,6 +1,8 @@
+import { markedCells, markTables, pageDetails, rotatedTables } from './pdf-blocks.js';
+
 export async function readPdfPage(page, captions, info) {
   // WKWebView supports stream readers even when streams lack an async iterator.
-  const reader = page.streamTextContent().getReader();
+  const reader = page.streamTextContent({ includeMarkedContent: !!info }).getReader();
   const items = [];
   try {
     while (true) {
@@ -11,21 +13,30 @@ export async function readPdfPage(page, captions, info) {
   } finally {
     reader.releaseLock();
   }
-  return readPdfItems(items, page.view[2], captions, info);
+  let tree;
+  if (info && page.getStructTree && items.some(item => item.id)) {
+    // Missing or damaged optional accessibility tags must not prevent reading a page.
+    try { tree = await page.getStructTree(); } catch {}
+  }
+  return readPdfItems(items, page.view[2], captions, info, tree, page.view[3]);
 }
 
-export function readPdfItems(items, pageWidth, captions, info) {
+export function readPdfItems(items, pageWidth, captions, info, tree, pageHeight) {
   const spans = items.filter(item => item.str?.trim());
   if (spans.some(item => Math.abs(item.transform[1]) > Math.abs(item.transform[0]))) {
-    return spans.map(item => item.str.trim()).join(' ');
+    const text = spans.map(item => item.str.trim()).join(' ');
+    if (info) info.tables = rotatedTables(spans, pageHeight, text);
+    return text;
   }
 
+  const cells = tree && markedCells(items, tree);
   const positioned = spans.map(item => ({
     text: item.str,
     x: item.transform[4],
     y: item.transform[5],
     end: item.transform[4] + item.width,
     height: item.height,
+    tagged: cells?.has(item),
   })).sort((a, b) => b.y - a.y || a.x - b.x);
 
   const rows = [];
@@ -51,8 +62,9 @@ export function readPdfItems(items, pageWidth, captions, info) {
     }
   }
 
+  if (info) markTables(rows);
   // shortcut: this handles two regular columns, use layout-aware extraction for irregular documents.
-  if (pairedRows < 3 || pairedRows < rows.length / 5) return joinLines(rows, captions, info);
+  if (pairedRows < 3 || pairedRows < rows.length / 5) return joinLines(rows, captions, info, pageHeight);
   const lines = [];
   let left = [];
   let right = [];
@@ -66,18 +78,19 @@ export function readPdfItems(items, pageWidth, captions, info) {
     if (row.left.length) left.push({ y: row.y, spans: row.left });
     if (row.right.length) right.push({ y: row.y, spans: row.right });
   }
-  return joinLines([...lines, ...left, ...right], captions, info, rows.at(-1).y);
+  return joinLines([...lines, ...left, ...right], captions, info, pageHeight, rows.at(-1).y);
 }
 
-function joinLines(rows, captions, info, bottom) {
+function joinLines(rows, captions, info, pageHeight, bottom) {
   let text = '';
   const lines = rows.map(({ y, spans }) => {
     if (text) text += '\n';
     const start = text.length;
-    const value = joinRow(spans);
+    const value = joinRow(spans, start);
     text += value;
-    return { y, height: spans[0].height, start, end: text.length, value };
+    return { y, height: spans[0].height, start, end: text.length, value, spans };
   });
+  if (info) Object.assign(info, pageDetails(lines, pageHeight));
   if (info && bottom === undefined) info.title = pageTitle(lines);
   if (info && bottom !== undefined) {
     // Two-column ordering can place a centered footer between columns. Keep the original text offsets.
@@ -144,14 +157,16 @@ export function marginRanges(text, neighbours, footer) {
   return ranges;
 }
 
-function joinRow(spans) {
+function joinRow(spans, start) {
   let line = '';
   let previous;
+  const trim = spans[0].text.length - spans[0].text.trimStart().length;
   for (const span of spans) {
     if (previous && span.x - previous.end > Math.max(0.8, span.height * 0.12)
       && !/\s$/u.test(line) && !/^\s/u.test(span.text)) {
       line += ' ';
     }
+    span.offset = start + line.length - trim + span.text.length - span.text.trimStart().length;
     line += span.text;
     previous = span;
   }

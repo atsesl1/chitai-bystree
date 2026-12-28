@@ -1,6 +1,6 @@
 import { element } from './dom.js';
 import { remainingTime } from './player.js';
-import { bookStart, introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
+import { introEnd, mergeRanges, newPlan, plannedSource, preparedRanges, preparedText } from './reading-plan.js';
 import { endsAfter } from './science.js';
 import { openScience, updateScienceTotals } from './science-ui.js';
 import { wordsFrom } from './text.js';
@@ -29,7 +29,7 @@ export function changeRange(map, page, [start, end], add) {
   else delete map[page];
 }
 
-export function createPreparation(apply, speed = () => 250) {
+export function createPreparation(apply, speed = () => 250, position = () => null) {
   const get = key => document.getElementById('plan-' + key);
   const dialog = get('dialog');
   const text = get('text');
@@ -73,7 +73,8 @@ export function createPreparation(apply, speed = () => 250) {
     const allowed = preparedRanges(layout, page, {
       ...draft, mode: 'book', omit: {},
       ...(fragments ? { startPage: 1, startOffset: 0,
-        science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null, chapters: null } } : {}),
+        science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null,
+          chapters: null, theory: null, tables: null, footnotes: null } } : {}),
     });
     blocks.forEach(([start, end], i) => {
       const [check, body] = paragraphs.children[i].children;
@@ -149,7 +150,7 @@ export function createPreparation(apply, speed = () => 250) {
       if (selected) void estimateSelection(selected);
       else get('note').textContent = 'Выберите хотя бы один фрагмент.';
     } else {
-      const start = `Начало на стр. ${bookStart(draft).page}`;
+      const start = `Начало на стр. ${plannedSource(pdf, draft).firstPage}`;
       const duration = remainingTime(wordsFrom(result).length, speed());
       get('note').textContent = result ? `${start} · Стр. ${page} ≈ ${duration}` : start;
     }
@@ -220,6 +221,10 @@ export function createPreparation(apply, speed = () => 250) {
     draft.startPage = number;
     draft.startOffset = offset;
     if (draft.science) {
+      if (draft.science.theory && !draft.science.theory[number]?.some(([a,b]) => a <= offset && offset < b)) {
+        draft.science.theory = null;
+        message.textContent = 'Начало вне теории. Переключились на основной текст с выбранного слова.';
+      }
       draft.science.intro = null;
       if (!endsAfter(draft.science.references, number, offset)) draft.science.references = null;
     }
@@ -268,7 +273,7 @@ export function createPreparation(apply, speed = () => 250) {
     render();
   };
   get('reset').onclick = () => edit(() => { draft = newPlan(); }, true);
-  function commit() {
+  function commit(autoplay = false) {
     updateScienceTotals(pdf, draft);
     if (draft.science?.totals?.at(-1) === 0) {
       message.textContent = 'Для чтения не осталось слов. Измените выделение или фильтры.';
@@ -279,24 +284,55 @@ export function createPreparation(apply, speed = () => 250) {
     if (!restart && JSON.stringify(saved) === JSON.stringify(draft)) return;
     restart ||= saved.mode !== draft.mode;
     saved = draft;
-    apply(readingSource(), saved, restart);
+    apply(readingSource(), saved, restart, autoplay);
+    return true;
   }
-  get('apply').onclick = commit;
-  async function configureScience() {
+  get('apply').onclick = async () => {
+    updateScienceTotals(pdf, draft);
+    // After reopening a book, the analysis cache is empty. Check the edited
+    // selection before writing a plan that could leave the reader without words.
+    if (draft.mode === 'book' && !draft.science?.totals) {
+      const candidate = plannedSource(pdf, structuredClone(draft));
+      estimate = candidate;
+      get('apply').disabled = true;
+      message.textContent = 'Проверяем выбор…';
+      try {
+        let found = false;
+        for (let n = candidate.firstPage; n <= candidate.lastPage; n++) {
+          if (!candidate.includesPage(n)) continue;
+          const content = await candidate.getPage(n);
+          if (estimate !== candidate || !dialog.open) return;
+          if (/[\p{L}\p{N}]/u.test(content)) { found = true; break; }
+        }
+        if (!found) {
+          message.textContent = 'Для чтения не осталось слов. Измените выделение или фильтры.';
+          return;
+        }
+        message.textContent = '';
+      } catch {
+        if (estimate === candidate) message.textContent = 'Не удалось проверить выбор. Попробуйте ещё раз.';
+        return;
+      } finally {
+        if (estimate === candidate) get('apply').disabled = false;
+      }
+    }
+    commit();
+  };
+  async function configureScience(initial = false) {
     stopSearch();
     const source = pdf;
-    const result = await openScience(source, draft, speed());
+    const result = await openScience(source, draft, speed(), initial, position());
     if (!result || source !== pdf) return;
     history.push({ plan: structuredClone(draft), restart });
     draft = result.plan;
-    if (!result.previewPage && !dialog.open) return commit();
+    if (!result.previewPage && !dialog.open) return commit(initial);
     view = 'preview';
     get('options').hidden = true;
     get('filters').setAttribute('aria-expanded', 'false');
     if (!dialog.open) dialog.showModal();
     await showPage(result.previewPage ?? page);
   }
-  get('profile').onclick = get('science').onclick = configureScience;
+  get('profile').onclick = get('science').onclick = () => configureScience();
   dialog.addEventListener('close', () => {
     if (!dialog.open) { request++; estimate = null; stopSearch(); }
   });
@@ -318,7 +354,7 @@ export function createPreparation(apply, speed = () => 250) {
       get('result').textContent = '';
       return readingSource();
     },
-    open(currentPage, scientific = false) {
+    open(currentPage, scientific = false, initial = false) {
       if (!pdf) return;
       draft = structuredClone(saved);
       history = [];
@@ -328,7 +364,7 @@ export function createPreparation(apply, speed = () => 250) {
       get('page').max = pdf.count;
       get('options').hidden = true;
       get('filters').setAttribute('aria-expanded', 'false');
-      if (scientific) return configureScience();
+      if (scientific) return configureScience(initial);
       dialog.showModal();
       void showPage(currentPage);
     },

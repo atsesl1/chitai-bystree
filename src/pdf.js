@@ -17,9 +17,9 @@ export function openPdf(name, buffer, knownId) {
       if (!pages.has(number)) {
         const layout = pdf.getPage(number).then(async page => {
           const captions = [];
-          const info = {};
-          const text = await readPdfPage(page, captions, info);
-          return { text, captions, title: info.title, footer: info.footer };
+          const layout = { captions, tables: [], footnotes: [], scripts: [] };
+          layout.text = await readPdfPage(page, captions, layout);
+          return layout;
         }).catch(error => {
           pages.delete(number);
           throw error;

@@ -47,13 +47,16 @@ const player = createPlayer(reader, {
     try { localStorage.setItem(speedKey, speed); } catch {}
   },
 });
-const preparation = createPreparation((source, plan, restart) => {
+const preparation = createPreparation(async (source, plan, restart, autoplay) => {
+  const ticket = generation;
   const atStart = plan.science?.intro && position?.page === 1 && position.word === 0 && !position.offset;
   const anchor = restart || atStart || !position ? null : { ...position, finished: false };
   bookmark?.setPlan(plan, anchor);
-  void player.setSource(source, anchor);
+  await player.setSource(source, anchor);
+  if (ticket !== generation) return;
   focusPlayer();
-}, () => player.speed);
+  if (autoplay && !document.querySelector('dialog[open]')) player.play();
+}, () => player.speed, () => position);
 const recent = createRecentBooks({
   openBook(book) {
     if (activeId === book.id && player.ready) focusPlayer();
@@ -165,8 +168,12 @@ async function importPdf(file, book, automatic = false, repair) {
     const reading = preparation.setPdf(source, bookmark?.plan);
     showCover(source.title);
     reader.hidden = false;
+    if (!automatic && !known && !bookmark?.existing) {
+      const applied = await preparation.open(1, true, true);
+      if (applied || ticket !== generation) return;
+    }
     await player.setSource(reading, bookmark?.position);
-    if (!automatic && ticket === generation) focusPlayer();
+    if (!automatic && ticket === generation && !document.querySelector('dialog[open]')) focusPlayer();
   } catch (error) {
     if (ticket !== generation) return;
     clearImport();

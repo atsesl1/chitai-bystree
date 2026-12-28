@@ -94,3 +94,57 @@ test('old records and a damaged optional profile retain manual selections and an
     assert.deepEqual(record.position, position);
   }
 });
+
+test('restoring one block never changes the analysis or another draft', async () => {
+  const page = { text: 'Растения\nИтого 4\nрастут.\n1 Примечание', tables: [[9, 16]], footnotes: [[25, 37]] };
+  const doc = { count: 1, getLayout: async () => page };
+  const analysis = await analyzeScience(doc, new AbortController().signal);
+  const draft = scientificPlan(newPlan(), analysis);
+  const clean = () => preparedText(page, 1, draft).replace(/\s+/gu, ' ');
+  assert.equal(clean(), 'Растения растут.');
+  delete draft.science.tables[1];
+  assert.equal(clean(), 'Растения Итого 4 растут.');
+  assert.deepEqual(analysis.tables[1], [[9, 16]]);
+  assert.deepEqual(scientificPlan(newPlan(), analysis).science.tables, analysis.tables);
+  const saved = openBookmark('test', 1, { getItem: () => JSON.stringify({ plan: draft }) });
+  assert.equal(saved.existing, true);
+  assert.deepEqual(scientificPlan(saved.plan, analysis).science.tables, {});
+  const selected = { ...draft, mode: 'fragments', include: { 1: [[25, 37]] } };
+  assert.equal(preparedText(page, 1, selected), '1 Примечание');
+});
+
+test('theory is reversible, respects manual omissions and shares its word positions with the player', async () => {
+  const pages = ['Титул', 'Работа 1.\nЗадание.\nПочва и вода.', 'Выводы.', 'Тест.'].map(text => ({text}));
+  const plan = scientificPlan({ ...newPlan(), omit: { 2: [[25, 26]] } }, data);
+  plan.science = { ...plan.science, intro: null, references: null, joins: null, theory: { 2: [[0, 9], [19, 32]], 3: [[0, 7]] } };
+  const stats = scienceSummary(pages, plan);
+  assert.equal(stats.firstPage, 2);
+  assert.equal(stats.lastPage, 3);
+  assert.equal(stats.excerpt, 'Работа 1.\nПочва вода.');
+  plan.science.totals = stats.totals;
+  const record = JSON.stringify({ plan, position: {page: 2, word: 2, offset: 19, finished: false} });
+  const saved = openBookmark('key', 4, {getItem: () => record});
+  const player = plannedSource({ count: 4, getLayout: async n => pages[n - 1] }, saved.plan);
+  assert.equal(player.firstPage, 2);
+  assert.equal(player.lastPage, 3);
+  assert.deepEqual((await player.getWords(2)).offsets, [0, 7, 19, 27]);
+  assert.equal((await player.getWords(3)).before, 4);
+  assert.equal(await player.getPage(4), '');
+  assert.match(preparedText(pages[1], 2, withoutScience(saved.plan)), /Задание/);
+});
+
+test('new preparation joins detached indices around wraps and keeps anchors after punctuation', async () => {
+  const text = 'СО наблю-\n2\nдается при 15 % ( опытом).';
+  const page = {text, scripts: [{from: 10, to: 11, at: 2, value: '₂'}]};
+  const plan = scientificPlan(newPlan(), data);
+  Object.assign(plan.science, { intro: null, references: null, joins: {} });
+  const doc = {count: 1, getLayout: async () => page};
+  const {tokens, offsets, continuations} = await plannedSource(doc, plan).getWords(1);
+  assert.deepEqual(tokens, ['СО₂', 'наблюдается', 'при', '15%', '(опытом).']);
+  assert.deepEqual(offsets, [0, 3, text.indexOf('при'), text.indexOf('15'), text.indexOf('(')]);
+  assert.equal(continuations.get(10), 0);
+  assert.equal(continuations.get(text.indexOf('дается')), 1);
+  assert.equal(continuations.get(text.indexOf('опытом')), 4);
+  delete plan.science.scripts;
+  assert.equal(preparedText(page, 1, plan), text);
+});

@@ -126,26 +126,32 @@
   </dialog>
   <dialog id="science-dialog" aria-labelledby="science-title">
     <div class="setup-head">
-      <h2 id="science-title">Научный текст</h2>
+      <h2 id="science-title">Подготовка PDF</h2>
       <form method="dialog"><button class="close-button" aria-label="Закрыть без применения" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
     </div>
     <div id="science-scroll">
       <p id="science-status" role="status"></p>
       <progress id="science-progress" aria-label="Анализ страниц"></progress>
+      <button type="button" class="text-button" id="science-retry" hidden>Повторить анализ</button>
       <div id="science-options" hidden>
+        <div id="science-mode" role="group" aria-label="Что читать" hidden>
+          <button type="button" id="science-body" aria-pressed="true">Основной текст</button>
+          <button type="button" id="science-theory" aria-pressed="false">Только теория</button>
+        </div>
         <div class="science-lead">
           <p id="science-summary" role="status"></p>
           <p id="science-excerpt"></p>
+          <p id="science-selection" hidden>Оставили названия работ и теорию. Задания и контрольные вопросы пропустили.</p>
+          <p id="science-anchor" role="status"></p>
         </div>
-        <section aria-labelledby="science-range">
-          <h3 id="science-range">Что читать</h3>
-          <p id="science-note"></p>
-          <label class="plan-check"><input id="science-intro" type="checkbox">Начать после «Введения»<span></span></label>
-          <label class="plan-check"><input id="science-references" type="checkbox">Читать до списка литературы<span></span></label>
+        <p id="science-note"></p>
+        <details id="science-review">
+          <summary>Проверить пропуски</summary>
+          <div id="science-skips"></div>
+        </details>
+        <details id="science-settings">
+          <summary>Настроить обработку</summary>
           <label class="plan-check"><input id="science-chapters" type="checkbox">Пропускать списки литературы между главами<span></span></label>
-        </section>
-        <section aria-labelledby="science-format">
-          <h3 id="science-format">Подготовка текста</h3>
           <label class="plan-check"><input id="science-joins" type="checkbox">Соединять слова с переносом<span></span></label>
           <label class="plan-check"><input id="science-abstracts" type="checkbox">Пропускать английские аннотации<span></span></label>
           <label class="plan-check"><input id="science-captions" type="checkbox">Пропускать подписи к рисункам</label>
@@ -158,12 +164,13 @@
             </select>
           </label>
           <p id="science-hint"></p>
-        </section>
+        </details>
       </div>
+      <button type="button" class="text-button" id="science-original" hidden>Открыть без обработки</button>
       <button type="button" class="text-button" id="science-disable" hidden>Отключить профиль</button>
     </div>
     <div class="science-actions" hidden>
-      <button type="button" class="paste-button" id="science-preview">Проверить текст</button>
+      <button type="button" class="paste-button" id="science-preview">По страницам</button>
       <button type="button" class="file-button" id="science-apply">Применить</button>
     </div>
   </dialog>
