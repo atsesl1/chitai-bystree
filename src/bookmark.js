@@ -26,7 +26,6 @@ function validScience(profile, count) {
     (profile.tables == null || ranges(profile.tables)) &&
     (profile.footnotes == null || ranges(profile.footnotes)) &&
     (profile.citations == null || ranges(profile.citations)) &&
-    (profile.theory == null || (validRanges(profile.theory, count) && Object.keys(profile.theory).length)) &&
     (profile.scripts == null || typeof profile.scripts === 'boolean') &&
     (profile.fiction == null || typeof profile.fiction === 'boolean') &&
     (totals == null || (Array.isArray(totals) && totals.length === count + 1 && totals[0] === 0 &&
@@ -47,6 +46,7 @@ export function openBookmark(id, count, storage, onWriteError) {
   const key = 'chitai:bookmark:v1:' + id;
   let plan = newPlan();
   let position = null;
+  let needsRecount = false;
   let writeWarningShown = false;
   const raw = storage.getItem(key);
   if (raw) {
@@ -54,9 +54,20 @@ export function openBookmark(id, count, storage, onWriteError) {
     try { record = JSON.parse(raw); } catch { /* A damaged entry affects only this book. */ }
     if (validPlan(record?.plan, count)) {
       plan = { ...newPlan(), ...record.plan };
+      // The old extract shared its PDF offsets with the book, but not its word counts.
+      if (plan.science && typeof plan.science === 'object') {
+        needsRecount = plan.mode === 'book' && !!plan.science.theory;
+        delete plan.science.theory;
+        if (needsRecount) delete plan.science.totals;
+      }
       if (plan.science != null && !validScience(plan.science, count)) plan.science = null;
       const p = record.position;
       if (p && pageNumber(p.page, count) && offset(p.word) && typeof p.finished === 'boolean') position = p;
+      if (needsRecount && position) {
+        position.finished = false;
+        delete position.fraction;
+        delete position.remainingWords;
+      }
     }
   }
   // Keep the plan and its word coordinates atomic, including across multiple windows.
@@ -73,6 +84,7 @@ export function openBookmark(id, count, storage, onWriteError) {
   }
   return {
     existing: !!raw,
+    needsRecount: needsRecount && !!plan.science,
     get plan() { return plan; },
     get position() { return position; },
     setPlan(next, anchor = null) {

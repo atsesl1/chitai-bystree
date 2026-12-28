@@ -141,24 +141,64 @@ test('restoring one block never changes the analysis or another draft', async ()
   assert.equal(preparedText(page, 1, selected), '1 Примечание');
 });
 
-test('theory is reversible, respects manual omissions and shares its word positions with the player', async () => {
+test('upgrading a saved extract restores whole pages, the source anchor and manual omissions', async () => {
   const pages = ['Титул', 'Работа 1.\nЗадание.\nПочва и вода.', 'Выводы.', 'Тест.'].map(text => ({text}));
   const plan = scientificPlan({ ...newPlan(), omit: { 2: [[25, 26]] } }, data);
-  plan.science = { ...plan.science, intro: null, references: null, joins: null, theory: { 2: [[0, 9], [19, 32]], 3: [[0, 7]] } };
-  const stats = scienceSummary(pages, plan);
+  Object.assign(plan.science, { intro: {page: 2, offset: 0}, references: null, joins: null,
+    theory: { 2: [[0, 9], [19, 32]], 3: [[0, 7]] }, totals: [0,0,4,5,5] });
+  let record = JSON.stringify({ plan, position: {page: 2, word: 2, offset: 19, finished: false, fraction: .4, remainingWords: 3} });
+  const storage = {getItem: () => record, setItem: (_, value) => record = value};
+  const saved = openBookmark('key', 4, storage);
+  assert.equal(saved.needsRecount,true);
+  assert.equal(saved.plan.science.theory,undefined);
+  assert.equal(saved.plan.science.totals,undefined);
+  assert.deepEqual(saved.position, {page: 2, word: 2, offset: 19, finished: false});
+  const stats = scienceSummary(pages, saved.plan);
   assert.equal(stats.firstPage, 2);
-  assert.equal(stats.lastPage, 3);
-  assert.equal(stats.excerpt, 'Работа 1.\nПочва вода.');
-  plan.science.totals = stats.totals;
-  const record = JSON.stringify({ plan, position: {page: 2, word: 2, offset: 19, finished: false} });
-  const saved = openBookmark('key', 4, {getItem: () => record});
+  assert.equal(stats.lastPage, 4);
+  assert.equal(stats.excerpt, 'Работа 1. Задание. Почва вода.');
+  saved.plan.science.totals = stats.totals;
+  saved.setPlan(saved.plan, saved.position);
   const player = plannedSource({ count: 4, getLayout: async n => pages[n - 1] }, saved.plan);
   assert.equal(player.firstPage, 2);
-  assert.equal(player.lastPage, 3);
-  assert.deepEqual((await player.getWords(2)).offsets, [0, 7, 19, 27]);
-  assert.equal((await player.getWords(3)).before, 4);
-  assert.equal(await player.getPage(4), '');
-  assert.match(preparedText(pages[1], 2, withoutScience(saved.plan)), /Задание/);
+  assert.equal(player.lastPage, 4);
+  const {tokens,offsets} = await player.getWords(2);
+  assert.equal(tokens[offsets.indexOf(saved.position.offset)], 'Почва');
+  assert.equal((await player.getWords(3)).before, 5);
+  assert.equal(await player.getPage(4), 'Тест.');
+  const reopened = openBookmark('key',4,storage);
+  assert.equal(reopened.needsRecount,false);
+  assert.deepEqual(reopened.plan.science.totals, [0,0,5,6,7]);
+  assert.deepEqual(reopened.plan.omit, plan.omit);
+});
+
+test('finishing an old extract does not mark the entire book as read or change manual fragments', () => {
+  const plan = scientificPlan(newPlan(),data);
+  plan.science.theory = {2: [[2,9]]};
+  const position = {page: 2, word: 0, offset: 2, finished: true, fraction: 1};
+  const read = () => openBookmark('key', 4, {getItem: () => JSON.stringify({plan,position})});
+  assert.equal(read().position.finished,false);
+  plan.mode = 'fragments';
+  plan.include = {4:[[0,7]]};
+  const edited = read();
+  assert.deepEqual(edited.position,position);
+  assert.deepEqual(edited.plan.include,plan.include);
+  assert.equal(edited.needsRecount,false);
+  assert.equal(edited.plan.science.theory,undefined);
+});
+
+test('workbooks retain directions and questions together with explanations', async () => {
+  const texts = ['Введение\nНачало курса.', 'Лабораторная работа 1.\nТеоретические сведения\nПочва удерживает воду.',
+    'Ход работы\nНажмите кнопку. Запишите результат.\nКонтрольные вопросы\n— Где?\n— Когда?\n— Почему?'];
+  const layouts = texts.map(text => ({text}));
+  const analysis = await analyzeScience({count: 3,getLayout: n => layouts[n-1]},new AbortController().signal);
+  assert.equal(analysis.fiction.suggested,false);
+  assert.equal('theory' in analysis,false);
+  const next = scientificPlan(newPlan(),analysis);
+  assert.equal('theory' in next.science,false);
+  const source = plannedSource({count: 3,getLayout: n => layouts[n-1]},next);
+  assert.equal(await source.getPage(2),texts[1]);
+  assert.match(await source.getPage(3),/Нажмите кнопку\. Запишите результат\.\nКонтрольные вопросы/);
 });
 
 test('new preparation joins detached indices around wraps and keeps anchors after punctuation', async () => {

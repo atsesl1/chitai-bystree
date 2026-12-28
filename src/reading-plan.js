@@ -89,7 +89,6 @@ export function splitCitations(layouts) {
 
 export function includesPage(plan, page) {
   if (plan.mode === 'fragments') return Boolean(plan.include[page]?.length);
-  if (plan.science?.theory && !plan.science.theory[page]) return false;
   const end = plan.science?.references;
   return page >= bookStart(plan).page && (!end || page < end.page || (page === end.page && end.offset > 0));
 }
@@ -100,8 +99,7 @@ function preparedGroups({ text, captions = [], headers = [], runningEnd = 0 }, p
   const last = plan.science?.references;
   const start = page === first.page ? first.offset : 0;
   const end = page === last?.page ? last.offset : text.length;
-  const chosen = plan.mode === 'fragments' ? plan.include[page] :
-    plan.science?.theory?.[page]?.map(([a,b]) => [Math.max(a, start), Math.min(b, end)]) ?? [[start, end]];
+  const chosen = plan.mode === 'fragments' ? plan.include[page] : [[start, end]];
   const gaps = mergeRanges([
     ...(plan.mode === 'book' ? plan.omit[page] ?? [] : []),
     ...(plan.captions ? captions : []),
@@ -200,15 +198,14 @@ export function preparedText(layout, page, plan, offsets, continuations) {
       }
     }
     return result;
-  }).filter(Boolean).join(plan.mode === 'book' && plan.science?.theory ? '\n\n' : '\n');
+  }).filter(Boolean).join('\n');
 }
 
 export function plannedSource(pdf, plan) {
   const selected = plan.mode === 'fragments' ? Object.keys(plan.include).map(Number) : null;
-  const theory = !selected && plan.science?.theory ? Object.keys(plan.science.theory).map(Number) : null;
-  const firstPage = selected ? selected[0] : Math.max(bookStart(plan).page, theory?.[0] ?? 1);
+  const firstPage = selected ? selected[0] : bookStart(plan).page;
   const end = !selected && plan.science?.references;
-  const lastPage = Math.min(end ? end.page - Number(!end.offset) : pdf.count, theory?.at(-1) ?? pdf.count);
+  const lastPage = end ? end.page - Number(!end.offset) : pdf.count;
   const prepared = Boolean(plan.science || selected || firstPage !== 1 || plan.startOffset || plan.headers ||
     plan.captions || plan.brackets !== 'keep' || Object.keys(plan.omit).length);
 

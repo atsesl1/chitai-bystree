@@ -74,7 +74,7 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
       ...draft, mode: 'book', omit: {},
       ...(fragments ? { startPage: 1, startOffset: 0,
         science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null,
-          chapters: null, theory: null, tables: null, footnotes: null } } : {}),
+          chapters: null, tables: null, footnotes: null } } : {}),
     });
     blocks.forEach(([start, end], i) => {
       const [check, body] = paragraphs.children[i].children;
@@ -221,10 +221,6 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
     draft.startPage = number;
     draft.startOffset = offset;
     if (draft.science) {
-      if (draft.science.theory && !draft.science.theory[number]?.some(([a,b]) => a <= offset && offset < b)) {
-        draft.science.theory = null;
-        message.textContent = 'Начало вне теории. Переключились на основной текст с выбранного слова.';
-      }
       draft.science.intro = null;
       if (!endsAfter(draft.science.references, number, offset)) draft.science.references = null;
     }

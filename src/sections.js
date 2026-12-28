@@ -1,6 +1,4 @@
 // Offsets always refer to the unmodified PDF text; the editor can undo each proposal.
-export { theoryRanges } from './theory.js';
-
 const intro = /^(?:введение|introduction)$/iu;
 const firstChapterHeading = /^(?:(?:глава|chapter)\s+(?:1|I)|(?:лабораторная|практическая) работа\s*(?:№\s*)?1|1[.)])(?:[.:\s]|$)/iu;
 const references = /^(?:список (?:использованн(?:ой|ых) )?(?:литературы(?: и источников)?|источников(?: и литературы)?)|литература|библиография|библиографический список|references|bibliography|literature cited|works cited)$/iu;

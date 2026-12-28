@@ -3,6 +3,7 @@ import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
 import { createPreparation } from './prepare.js';
+import { scienceSummary } from './science.js';
 import { textSource } from './text.js';
 
 const get = id => document.getElementById(id);
@@ -165,6 +166,23 @@ async function importPdf(file, book, automatic = false, repair) {
       if (source.id) bookmark = openBookmark(source.id, source.count, localStorage, storageWarning);
       else storageWarning();
     } catch { storageWarning(); }
+    if (bookmark?.needsRecount) {
+      showImportStatus('Пересчитываем основной текст…', true);
+      const { plan } = bookmark;
+      const layouts = [];
+      try {
+        for (let n = 1; n <= source.count; n++) {
+          layouts.push(await source.getLayout(n, plan.headers));
+          if (ticket !== generation) return;
+        }
+        plan.science.totals = scienceSummary(layouts, plan).totals;
+        bookmark.setPlan(plan, bookmark.position);
+      } catch {
+        // A bad page should not prevent resuming on a good one with approximate progress.
+        if (ticket !== generation) return;
+      }
+      showImportStatus('');
+    }
     const reading = preparation.setPdf(source, bookmark?.plan);
     showCover(source.title);
     reader.hidden = false;

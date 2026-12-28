@@ -1,5 +1,5 @@
 import { buildVocabulary, hyphenJoins } from './hyphens.js';
-import { chapterReferences, detectSections, fictionSections, theoryRanges } from './sections.js';
+import { chapterReferences, detectSections, fictionSections } from './sections.js';
 import { preparedText, splitCitations } from './reading-plan.js';
 import { wordsFrom } from './text.js';
 
@@ -31,8 +31,9 @@ export async function analyzeScience(pdf, signal, progress = () => {}) {
   const sections = detectSections(texts);
   const { ranges: chapters, count: chapterCount } = chapterReferences(texts);
   const fiction = fictionSections(texts);
-  const theory = theoryRanges(texts);
-  if (theory || chapterCount || /^(?:doi\s*:|аннотация\s*[:.]|abstract\s*[:.]|ключевые слова\s*:)/imu.test(texts.slice(0, 8).join('\n'))) {
+  const studyHeading = /^(?:лабораторная|практическая) работа\s*№?\s*\d/imu;
+  if (chapterCount || texts.some(text => studyHeading.test(text)) ||
+      /^(?:doi\s*:|аннотация\s*[:.]|abstract\s*[:.]|ключевые слова\s*:)/imu.test(texts.slice(0, 8).join('\n'))) {
     fiction.suggested = false;
   }
   // Discard a translated title/credit block only when both the preceding
@@ -56,7 +57,7 @@ export async function analyzeScience(pdf, signal, progress = () => {}) {
     layout[key]?.length ? [[i + 1, layout[key]]] : []));
   return {
     layouts, original, joins, chapters, chapterCount, ...sections,
-    tables: blocks('tables'), footnotes: blocks('footnotes'), citations: splitCitations(layouts), theory, fiction,
+    tables: blocks('tables'), footnotes: blocks('footnotes'), citations: splitCitations(layouts), fiction,
   };
 }
 
@@ -130,14 +131,11 @@ export function scienceSummary(layouts, plan) {
     if (words.length) lastPage = index + 1;
     if (!firstPage && words.length) {
       firstPage = index + 1;
-      const titleEnd = plan.mode === 'book' && plan.science?.theory && text.includes('\n\n')
-        ? wordsFrom(text.slice(0, text.indexOf('\n\n'))).length : 0;
       if (plan.science?.fiction) {
         const first = Array.from(text.matchAll(/\S+/gu)).slice(0, 16).at(-1);
         excerpt = text.slice(0, first.index + first[0].length).replace(/\u00ad/gu, '').slice(0, 160);
       } else {
-        excerpt = words.slice(0, 16).map((word, i) =>
-          (i === 0 ? '' : i === titleEnd ? '\n' : ' ') + word).join('').slice(0, 160);
+        excerpt = words.slice(0, 16).join(' ').slice(0, 160);
       }
       if (words.length > 16 || excerpt.length === 160) excerpt = excerpt.replace(/[,;:.]+$/, '') + '…';
     }

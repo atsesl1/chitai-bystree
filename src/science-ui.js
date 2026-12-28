@@ -30,7 +30,7 @@ function reviewBlocks(data, plan, customStart, canEnd) {
       toggle: () => { profile[key] = profile[key] ? null : value; } });
   }
   const intro = profile.fiction ? data.fiction.intro : data.intro;
-  if (!profile.theory && !customStart && intro) {
+  if (!customStart && intro) {
     const { page, offset } = intro;
     const last = page - Number(!text(page).slice(0, offset).trim().replace(/^(?:введение|introduction)$/iu, '') && page > 1);
     boundary('intro', page > 1 ? 'Начало книги' : 'До основного текста', 1, last,
@@ -44,7 +44,6 @@ function reviewBlocks(data, plan, customStart, canEnd) {
       const start = profile.intro ?? { page: plan.startPage, offset: plan.startOffset };
       for (const [from, to] of blocks) {
         if (endsAfter(start, page, to - 1) || profile.references && !endsAfter(profile.references, page, from)) continue;
-        if (profile.theory && !profile.theory[n]?.some(([a,b]) => a < to && b > from)) continue;
         const matches = ([a,b]) => a === from && b === to;
         const label = key === 'tables' && data.layouts[page - 1].diagramStarts?.includes(from) ? 'Схема' : category;
         rows.push({ label, page, example: text(page).slice(from, to), omitted: !!ranges[n]?.some(matches),
@@ -60,7 +59,7 @@ function reviewBlocks(data, plan, customStart, canEnd) {
       }
     }
   }
-  if (!profile.theory && canEnd) {
+  if (canEnd) {
     const {page, offset} = data.references;
     boundary('references', 'Список литературы', page, data.layouts.length, text(page).slice(offset));
   }
@@ -148,24 +147,16 @@ export function openScience(pdf, plan, speed, initial = false, position) {
     const customStart = plan.startPage !== 1 || plan.startOffset !== 0;
     const canEnd = endsAfter(data.references, plan.startPage, plan.startOffset);
     status.textContent = '';
-    get('mode').hidden = !book;
-    const theory = study.science.theory ?? data.theory;
-    get('theory').hidden = !theory;
+    get('content').textContent = book ? 'Основной текст' : 'Выбранные фрагменты';
+    const fiction = get('fiction');
+    fiction.parentElement.hidden = !book;
     get('update').hidden = !plan.science || plan.science.fiction != null;
     get('update').addEventListener('click', () => {
       study = scientificPlan(withoutScience(plan), data);
-      if (next.science.theory) study.science.theory = data.theory;
       next = study;
       get('update').hidden = true;
       sync();
     }, { signal });
-    for (const id of ['body', 'theory', 'fiction']) {
-      get(id).addEventListener('click', () => {
-        next = id === 'fiction' ? literature : study;
-        next.science.theory = id === 'theory' ? theory : null;
-        sync();
-      }, { signal });
-    }
     function option(key, hint) {
       const field = get(key);
       field.nextElementSibling.textContent = hint;
@@ -178,6 +169,7 @@ export function openScience(pdf, plan, speed, initial = false, position) {
     option('joins', format(count(data.joins)));
     get('joins').parentElement.hidden = !count(data.joins);
     function sync() {
+      fiction.checked = !!next.science.fiction;
       for (const key of ['headers', 'captions']) get(key).checked = next[key];
       for (const key of ['chapters', 'abstracts', 'joins']) get(key).checked = !!next.science[key];
       get('chapters').parentElement.hidden = next.science.fiction || !book || !data.chapterCount;
@@ -190,15 +182,7 @@ export function openScience(pdf, plan, speed, initial = false, position) {
       next.brackets = get('brackets').value;
       next.captions = get('captions').checked;
       next.headers = get('headers').checked;
-      const selected = book && !!next.science.theory;
-      const fiction = !!next.science.fiction;
-      get('selection').hidden = !selected && !fiction;
-      get('selection').textContent = fiction
-        ? 'Сохраняем эпиграфы, диалоги, письма и стихотворные строки.'
-        : 'Оставили названия работ и теорию. Задания и контрольные вопросы пропустили.';
-      get('theory').setAttribute('aria-pressed', String(selected));
-      get('body').setAttribute('aria-pressed', String(!selected && !fiction));
-      get('fiction').setAttribute('aria-pressed', String(fiction));
+      get('selection').hidden = !book || !next.science.fiction;
       const stats = scienceSummary(data.layouts, next);
       next.science.totals = stats.totals;
       firstPage = stats.firstPage;
@@ -240,7 +224,11 @@ export function openScience(pdf, plan, speed, initial = false, position) {
         keep: 'Сохраним ссылки на источники и пояснения в скобках.',
       }[next.brackets];
     }
-    options.addEventListener('change', refresh, { signal });
+    options.addEventListener('change', event => {
+      if (event.target !== fiction) return refresh();
+      next = fiction.checked ? literature : study;
+      sync();
+    }, { signal });
     get('preview').addEventListener('click', () => finish(next, firstPage), { signal });
     get('apply').addEventListener('click', () => finish(next), { signal });
     sync();

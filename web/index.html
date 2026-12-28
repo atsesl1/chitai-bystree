@@ -134,15 +134,11 @@
       <progress id="science-progress" aria-label="Анализ страниц"></progress>
       <button type="button" class="text-button" id="science-retry" hidden>Повторить анализ</button>
       <div id="science-options" hidden>
-        <div id="science-mode" role="group" aria-label="Что читать" hidden>
-          <button type="button" id="science-body" aria-pressed="true">Основной текст</button>
-          <button type="button" id="science-theory" aria-pressed="false">Только теория</button>
-          <button type="button" id="science-fiction" aria-pressed="false">Проза и стихи</button>
-        </div>
         <div class="science-lead">
+          <h3 id="science-content">Основной текст</h3>
           <p id="science-summary" role="status"></p>
           <p id="science-excerpt"></p>
-          <p id="science-selection" hidden>Оставили названия работ и теорию. Задания и контрольные вопросы пропустили.</p>
+          <p id="science-selection" hidden>Сохраняем эпиграфы, диалоги, письма и стихотворные строки.</p>
           <p id="science-anchor" role="status"></p>
         </div>
         <p id="science-note"></p>
@@ -153,6 +149,7 @@
         </details>
         <details id="science-settings">
           <summary>Настроить обработку</summary>
+          <label class="plan-check"><input id="science-fiction" type="checkbox">Художественная литература</label>
           <label class="plan-check"><input id="science-chapters" type="checkbox">Пропускать списки литературы между главами<span></span></label>
           <label class="plan-check"><input id="science-joins" type="checkbox">Соединять слова с переносом<span></span></label>
           <label class="plan-check"><input id="science-abstracts" type="checkbox">Пропускать английские аннотации<span></span></label>
