@@ -22,9 +22,12 @@ function validScience(profile, count) {
   const ranges = map => map === null || validRanges(map, count);
   const { totals } = profile;
   return point(profile.intro) && point(profile.references) && ranges(profile.abstracts) && ranges(profile.joins) &&
+    (profile.revision == null || profile.revision === 26) &&
     (profile.chapters == null || ranges(profile.chapters)) &&
     (profile.tables == null || ranges(profile.tables)) &&
     (profile.footnotes == null || ranges(profile.footnotes)) &&
+    (profile.notes == null || ranges(profile.notes)) &&
+    (profile.formulas == null || ranges(profile.formulas)) &&
     (profile.running == null || validRanges(profile.running, count)) &&
     (profile.illustrations == null || validRanges(profile.illustrations, count)) &&
     (profile.pageSplits == null || Object.entries(profile.pageSplits).every(([page, s]) =>
@@ -46,17 +49,20 @@ function validPlan(plan, count) {
     (plan.mode !== 'fragments' || Object.keys(plan.include).length > 0);
 }
 
-export function openBookmark(id, count, storage, onWriteError) {
+export function openBookmark(id, count, storage, onWriteError, onConflict) {
   const key = 'chitai:bookmark:v1:' + id;
   let plan = newPlan();
   let position = null;
   let needsRecount = false;
   let writeWarningShown = false;
-  const raw = storage.getItem(key);
+  let stale = false;
+  let raw = storage.getItem(key);
+  let savedPlanJSON;
   if (raw) {
     let record;
     try { record = JSON.parse(raw); } catch { /* A damaged entry affects only this book. */ }
     if (validPlan(record?.plan, count)) {
+      savedPlanJSON = JSON.stringify(record.plan);
       plan = { ...newPlan(), ...record.plan };
       // The old extract shared its PDF offsets with the book, but not its word counts.
       if (plan.science && typeof plan.science === 'object') {
@@ -74,12 +80,23 @@ export function openBookmark(id, count, storage, onWriteError) {
       }
     }
   }
-  // Keep the plan and its word coordinates atomic, including across multiple windows.
+  // Compare only if another window wrote since our last checkpoint. A changed
+  // plan invalidates both the cached filters and the positions derived from them.
   let planJSON = JSON.stringify(plan);
   function write(next) {
+    if (stale) return false;
     position = next;
     try {
-      storage.setItem(key, '{"plan":' + planJSON + ',"position":' + JSON.stringify(next) + '}');
+      const current = storage.getItem(key);
+      if (current !== raw && JSON.stringify(JSON.parse(current)?.plan) !== savedPlanJSON) {
+        stale = true;
+        onConflict?.();
+        return false;
+      }
+      const value = '{"plan":' + planJSON + ',"position":' + JSON.stringify(next) + '}';
+      storage.setItem(key, value);
+      raw = value;
+      savedPlanJSON = planJSON;
       writeWarningShown = false;
     } catch {
       if (!writeWarningShown) onWriteError?.();
@@ -87,15 +104,17 @@ export function openBookmark(id, count, storage, onWriteError) {
     }
   }
   return {
-    existing: !!raw,
+    get existing() { return !!raw; },
+    get stale() { return stale; },
     needsRecount: needsRecount && !!plan.science,
     get plan() { return plan; },
     get position() { return position; },
     setPlan(next, anchor = null) {
+      if (stale) return false;
       plan = next;
       planJSON = JSON.stringify(next);
-      write(anchor);
+      return write(anchor);
     },
-    savePosition(next) { write(next); },
+    savePosition: write,
   };
 }

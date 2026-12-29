@@ -10,7 +10,7 @@ export function fictionMargins(layouts) {
       const m = /^(?:(\d{1,3})\s+(.+)|(.+?)\s+(\d{1,3})[-.]?)$/u.exec(line);
       if (m) {
         const label = (m[2] ?? m[3]).replace(/[^\p{L}]/gu, '').toLowerCase();
-        if (label.length >= 5 && !/^(?:глава|часть|chapter|книга|письмо|сцена)$/u.test(label)) {
+        if (label.length >= 5 && !/^(?:глава|часть|chapter|книга|письмо|сцена|сонет|соната|стихотворение|рассказ|сказка|действие|явление|песня|картина|sonnet|scene)$/u.test(label)) {
           // OCR can distort one or both initials in a byline. Match the
           // byline format only when its numbering and margin gap also match.
           const byline = /^\d{1,3} \p{Lu}[.,] \p{Lu}[.,] \p{Lu}\p{Ll}{3,}$/u.test(line);

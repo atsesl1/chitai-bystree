@@ -227,11 +227,28 @@ function pairedNotes(lines, body, left, bottom) {
 const superscript = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const subscript = '₀₁₂₃₄₅₆₇₈₉';
 
+// A stacked equation can be extracted as a dozen short rows. Require a
+// fraction bar or broken brackets in addition to the compact math block.
+function fragmentedFormula(lines, i) {
+  const fragment = line => line.value.length <= 48 && !/\p{L}{5}|^где(?:\s|$)/iu.test(line.value) &&
+    !line.spans.some(span => span.table);
+  if (!fragment(lines[i])) return;
+  const close = (a, b) => a.y > b.y && a.y - b.y < Math.max(a.height, b.height);
+  let first = i, last = i;
+  while (first && fragment(lines[first - 1]) && close(lines[first - 1], lines[first])) first--;
+  while (lines[last + 1] && fragment(lines[last + 1]) && close(lines[last], lines[last + 1])) last++;
+  if (first === i || last === i) return;
+  const block = lines.slice(first, last + 1);
+  if (!block.some(line => /[⎛-⎭]|[—–−─_-]{3,}/u.test(line.value))) return;
+  return [lines[first].start, lines[last].end];
+}
+
 // Superscripts often sort above the whole line and subscripts below it. Reattach
 // short numeric spans only where the neighbouring glyphs meet in page space.
 function scriptAt(lines, i, span) {
   const digits = span.text.trim();
-  if (!/^[−-]?\d{1,3}$/u.test(digits)) return;
+  const degree = /^[оo°]$/u.test(digits);
+  if (!degree && !/^[–−-]?\d{1,3}$/u.test(digits)) return;
   for (const row of [lines[i], lines[i - 1], lines[i + 1], lines[i + 2], lines[i - 2]]) {
     if (!row) continue;
     for (const base of row.spans) {
@@ -240,6 +257,14 @@ function scriptAt(lines, i, span) {
       if (span.height > 0.82 * h || Math.abs(dy) < 0.07 || Math.abs(dy) > 0.6) continue;
       const letters = base.text.trim();
       const prefix = dy > 0 && Math.abs(base.x - span.end) <= h * 0.12 && /^\p{Lu}/u.test(letters);
+      if (degree) {
+        // A raised letter о is only a degree sign between a number and a temperature unit.
+        if (prefix && /^[СCF](?!\p{L})/u.test(letters) && row.spans.some(s =>
+          /\d$/u.test(s.text.trim()) && Math.abs(s.end - span.x) < h * 0.4)) {
+          return { from: span.offset, to: span.offset + 1, prefix, at: base.offset, value: '°' };
+        }
+        continue;
+      }
       if (!prefix && !(Math.abs(span.x - base.end) <= h * 0.12 && /[\p{L}\d]$/u.test(letters))) continue;
       const alphabet = dy > 0 ? superscript : subscript;
       const value = digits.replace(/./g, c => alphabet[c] ?? (dy > 0 ? '⁻' : '₋'));
@@ -250,7 +275,7 @@ function scriptAt(lines, i, span) {
 }
 
 export function pageDetails(lines, height) {
-  const tables = [], footnotes = [], scripts = [], diagramStarts = [];
+  const tables = [], footnotes = [], formulas = [], scripts = [], diagramStarts = [];
   const bottom = (height || lines[0]?.y) / 4;
   const long = lines.filter(l => l.value.length > 24 && l.y > bottom).map(l => l.height).sort((a, b) => a - b);
   const body = long[Math.floor(long.length / 2)];
@@ -272,16 +297,20 @@ export function pageDetails(lines, height) {
       i = end;
       continue;
     }
+    if (line.value.includes('=') && line.start >= (formulas.at(-1)?.[1] ?? 0)) {
+      const range = fragmentedFormula(lines, i);
+      if (range) formulas.push(range);
+    }
     for (const span of line.spans) {
       const script = scriptAt(lines, i, span);
       if (script) scripts.push(script);
     }
   }
   const noteMarkers = body > 0 ? pairedNotes(lines, body, left, bottom) : [];
-  return { tables, footnotes, scripts, diagramStarts, noteMarkers };
+  return { tables, footnotes, formulas, scripts, diagramStarts, noteMarkers };
 }
 
-export function scriptPieces(layout, start, end, omittedNotes) {
+export function scriptPieces(layout, start, end, omittedNotes, visible) {
   const events = [];
   // PDF extraction can put several raised references on their own row.
   // Drop only the markers of omitted notes, preserving all original offsets.
@@ -305,8 +334,16 @@ export function scriptPieces(layout, start, end, omittedNotes) {
   for (const { from, to, at, prefix, value } of layout.scripts ?? []) {
     if (hidden?.has(from)) continue;
     const anchor = prefix ? at : at - 1;
-    if (from < start || to > end || anchor < start || anchor >= end) continue;
-    events.push({ index: from, skipTo: to }, { index: at, piece: { start: from, end: to, value, prefix } });
+    const here = from >= start && to <= end;
+    const base = anchor >= start && anchor < end;
+    // A hidden citation may separate the index from its unit in stream order.
+    // Reattach it only when both survive within the same selection.
+    if (here && (base || visible?.some(([a,b]) => a <= anchor && anchor < b))) {
+      events.push({ index: from, skipTo: to });
+    }
+    if (base && (here || visible?.some(([a,b]) => a <= from && to <= b))) {
+      events.push({ index: at, piece: { start: from, end: to, value, prefix } });
+    }
   }
   const pieces = [];
   let cursor = start;

@@ -142,9 +142,21 @@
           <p id="science-anchor" role="status"></p>
         </div>
         <p id="science-note"></p>
+        <div id="science-scans" hidden>
+          <p id="science-scan-note"></p>
+          <div class="review-nav">
+            <select id="science-scan-page" aria-label="Страница без текста"></select>
+            <button type="button" class="text-button" id="science-show-page">Показать оригинал</button>
+          </div>
+        </div>
         <button type="button" class="text-button" id="science-update" hidden>Обновить разметку</button>
         <details id="science-review">
-          <summary>Проверить пропуски</summary>
+          <summary>Проверить пропуски <span id="science-skip-count"></span></summary>
+          <div class="review-nav" id="science-jump" hidden>
+            <select id="science-jump-page" aria-label="К странице с пропусками"></select>
+            <button type="button" class="text-button" id="science-current">К закладке</button>
+            <button type="button" class="text-button" id="science-to-apply">К применению</button>
+          </div>
           <div id="science-skips"></div>
         </details>
         <details id="science-settings">
@@ -172,6 +184,14 @@
       <button type="button" class="paste-button" id="science-preview">По страницам</button>
       <button type="button" class="file-button" id="science-apply">Применить</button>
     </div>
+  </dialog>
+  <dialog id="original-dialog" aria-labelledby="original-title">
+    <div class="setup-head">
+      <h2 id="original-title">Оригинал</h2>
+      <form method="dialog"><button class="text-button" autofocus>Закрыть</button></form>
+    </div>
+    <p role="status"></p>
+    <div id="original-image" tabindex="0"></div>
   </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-title">
     <div class="setup-head">

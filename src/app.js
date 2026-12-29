@@ -3,7 +3,7 @@ import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
 import { createPreparation } from './prepare.js';
-import { analyzeScience, scienceSummary, upgradeFiction } from './science.js';
+import { analyzeScience, scienceSummary, upgradePlan } from './science.js';
 import { textSource } from './text.js';
 
 const get = id => document.getElementById(id);
@@ -40,8 +40,10 @@ const player = createPlayer(reader, {
   slot: get('preview-slot'),
   onSettings: openSettings,
   onPosition(next) {
+    // Loading the original behind an unconfirmed preview isn't a reading choice.
+    const preview = !position && bookmark && !bookmark.existing;
     position = next;
-    bookmark?.savePosition(next);
+    if (preview || bookmark?.savePosition(next) === false) return;
     recent.progress(activeId, next);
   },
   onPrepare: (page, science) => preparation.open(page, science),
@@ -52,8 +54,8 @@ const player = createPlayer(reader, {
 const preparation = createPreparation(async (source, plan, restart, autoplay) => {
   const ticket = generation;
   const atStart = plan.science?.intro && position?.page === 1 && position.word === 0 && !position.offset;
-  const anchor = restart || atStart || !position ? null : { ...position, finished: false };
-  bookmark?.setPlan(plan, anchor);
+  const anchor = restart || atStart || !position ? null : { ...await source.anchor(position), finished: false };
+  if (ticket !== generation || bookmark?.setPlan(plan, anchor) === false) return;
   await player.setSource(source, anchor);
   if (ticket !== generation) return;
   focusPlayer();
@@ -61,7 +63,7 @@ const preparation = createPreparation(async (source, plan, restart, autoplay) =>
 }, () => player.speed, () => position);
 const recent = createRecentBooks({
   openBook(book) {
-    if (activeId === book.id && player.ready) focusPlayer();
+    if (activeId === book.id && player.ready && !bookmark?.stale) focusPlayer();
     else void importPdf(null, book);
   },
   restoreBook(book) { restoring = book; input.click(); },
@@ -164,18 +166,19 @@ async function importPdf(file, book, automatic = false, repair) {
     recent.select(activeId);
     showImportStatus('');
     const storageWarning = () => showImportStatus('Не удалось сохранить закладку на этом устройстве.');
+    const conflict = () => showImportStatus('Выбор фрагментов изменён в другом окне. Откройте книгу заново из библиотеки.');
     try {
-      if (source.id) bookmark = openBookmark(source.id, source.count, localStorage, storageWarning);
+      if (source.id) bookmark = openBookmark(source.id, source.count, localStorage, storageWarning, conflict);
       else storageWarning();
     } catch { storageWarning(); }
     const old = bookmark?.plan;
-    if (old?.mode === 'book' && old.science?.fiction && !old.science.running) {
-      showImportStatus('Уточняем границы книги и сноски…', true);
+    if (old?.mode === 'book' && old.science && old.science.revision !== 26) {
+      showImportStatus('Обновляем подготовку книги…', true);
       upgrading = new AbortController();
       try {
         const data = await analyzeScience(source, upgrading.signal);
         if (ticket !== generation) return;
-        const updated = upgradeFiction(old, bookmark.position, data);
+        const updated = upgradePlan(old, bookmark.position, data);
         if (updated) bookmark.setPlan(updated.plan, updated.position);
       } catch {
         if (ticket !== generation) return;
@@ -203,9 +206,11 @@ async function importPdf(file, book, automatic = false, repair) {
     const reading = preparation.setPdf(source, bookmark?.plan);
     showCover(source.title);
     reader.hidden = false;
-    if (!automatic && !known && !bookmark?.existing) {
+    // The local PDF copy may have been saved just before preparation was interrupted.
+    if (bookmark ? !bookmark.existing : !automatic && !known) {
       const applied = await preparation.open(1, true, true);
-      if (applied || ticket !== generation) return;
+      if (applied === true || ticket !== generation) return;
+      if (applied === 'original' && bookmark) bookmark.setPlan(bookmark.plan);
     }
     await player.setSource(reading, bookmark?.position);
     if (!automatic && ticket === generation && !document.querySelector('dialog[open]')) focusPlayer();

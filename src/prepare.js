@@ -74,7 +74,7 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
       ...draft, mode: 'book', omit: {},
       ...(fragments ? { startPage: 1, startOffset: 0,
         science: draft.science && { ...draft.science, intro: null, references: null, abstracts: null,
-          chapters: null, tables: null, footnotes: null, illustrations: null } } : {}),
+          chapters: null, tables: null, formulas: null, notes: null, footnotes: null, illustrations: null } } : {}),
     });
     blocks.forEach(([start, end], i) => {
       const [check, body] = paragraphs.children[i].children;
@@ -319,6 +319,7 @@ export function createPreparation(apply, speed = () => 250, position = () => nul
     const source = pdf;
     const result = await openScience(source, draft, speed(), initial, position());
     if (!result || source !== pdf) return;
+    if (result.original) return 'original';
     history.push({ plan: structuredClone(draft), restart });
     draft = result.plan;
     if (!result.previewPage && !dialog.open) return commit(initial);

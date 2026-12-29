@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readPdfItems, readPdfPage } from '../src/pdf-text.js';
 import { scriptPieces } from '../src/pdf-blocks.js';
+import { newPlan, plannedSource } from '../src/reading-plan.js';
+import { analyzeScience, scientificPlan } from '../src/science.js';
 
 function span(str, x, y, height = 12, width = 46) {
   return { str, transform: [height, 0, 0, height, x, y], height, width };
@@ -134,4 +136,74 @@ test('script pieces preserve every digit and its original offsets even for parti
   const offset = layout.text.indexOf('2');
   assert.deepEqual(scriptPieces(layout, offset, offset + 1), [{ start: offset, end: offset + 1, value: '2' }]);
   assert.equal(scriptPieces(layout, 0, 2)[0].value, 'СО');
+});
+
+test('raised minus variants and a temperature sign follow their units, not the preceding line', async () => {
+  const layout = analyze([
+    span('Вы-', 50, 720), span('–1', 170, 704, 8, 7),
+    span('сокий пик 900–1250 см', 50, 700, 12, 120), span(',', 177, 700),
+    span('−1', 170, 684, 8, 7), span('1476 см', 50, 680, 12, 120),
+    span('-1', 170, 664, 8, 7), span('2846 см', 50, 660, 12, 120),
+    span('в ин-', 50, 640), span('о', 170, 624, 8, 5),
+    span('тервале до 800', 50, 620, 12, 120), span('С.', 175, 620),
+    span('95–100 °C', 50, 600),
+  ]);
+  const plan = { ...newPlan(), science: { scripts: true, joins: {} } };
+  const source = plannedSource({ count: 1, getLayout: async () => layout }, plan);
+  const { tokens, offsets, continuations } = await source.getWords(1);
+  assert.equal(tokens.join(' '), 'Высокий пик 900–1250 см⁻¹, 1476 см⁻¹ 2846 см⁻¹ в интервале до 800 °С. 95–100 °C');
+  assert.equal(offsets.length, tokens.length);
+  assert.equal(offsets[3], layout.text.indexOf('см'));
+  assert.equal(continuations.get(layout.text.indexOf('–1')), 3);
+  assert.equal(offsets[tokens.indexOf('°С.')], layout.text.indexOf('С.'));
+  assert.deepEqual(analyze([
+    span('слово', 50, 500, 12, 120), span('о', 170, 504, 8, 5), span('С.', 175, 500),
+    span('100', 50, 480, 12, 120), span('о', 170, 484, 8, 5), span('Севере', 175, 480),
+    span('–1', 170, 460, 12, 7), span('200 см', 50, 460, 12, 120),
+  ]).scripts, []);
+});
+
+test('a filtered reference between a raised index and its unit preserves both source anchors', async () => {
+  const layout = analyze([
+    span('Осцилляция', 50, 720), span('–1', 240, 704, 8, 7),
+    span('(рис. 3), пик при 3600 см', 50, 700, 12, 190),
+  ]);
+  const plan = { ...newPlan(), brackets: 'sources', science: { scripts: true } };
+  const source = plannedSource({ count: 1, getLayout: async () => layout }, plan);
+  const { tokens, offsets, continuations } = await source.getWords(1);
+  assert.equal(tokens.join(' '), 'Осцилляция, пик при 3600 см⁻¹');
+  assert.equal(offsets.at(-1), layout.text.indexOf('см'));
+  assert.equal(continuations.get(layout.text.indexOf('–1')), tokens.length - 1);
+  const index = layout.text.indexOf('–1');
+  const onlyIndex = scriptPieces(layout, index, index + 2, null, [[index, index + 2]]);
+  assert.equal(onlyIndex[0].value, '–1');
+});
+
+test('only broken stacked equations are marked, preserving labels in prose and simple equations', async () => {
+  const layout = analyze([
+    span('Берём формулу (1.2.1).', 50, 720),
+    span('n', 170, 704, 7), span('m∏(q)', 160, 699), span('Q = , (1.2.1)', 150, 693),
+    span('⎛ (q )⎞', 160, 687), span('∑ n', 160, 681), span('⎝ ⎠', 160, 675),
+    span('где qi', 50, 670), span('определяет качество.', 50, 655),
+    span('Lx(подч.)', 160, 630), span('L = ————— , (4.3.1)', 150, 623), span('Lx(авт.)', 160, 616),
+    span('Уравнение на одной строке', 50, 590),
+    span('KHT = KPNKKT (1.2.4)', 130, 570),
+    span('a', 130, 545), span('a = 3', 130, 538), span('b', 130, 531),
+    span('В опыте', 50, 500), span('A = ———', 130, 485), span('без данных', 50, 470),
+  ]);
+  assert.deepEqual(layout.formulas.map(pair => layout.text.slice(...pair)), [
+    'n\nm∏(q)\nQ = , (1.2.1)\n⎛ (q )⎞\n∑ n\n⎝ ⎠',
+    'Lx(подч.)\nL = ————— , (4.3.1)\nLx(авт.)',
+  ]);
+  const pdf = { count: 1, getLayout: async () => layout };
+  const analysis = await analyzeScience(pdf, new AbortController().signal);
+  const plan = scientificPlan(newPlan(), analysis);
+  const source = plannedSource(pdf, plan);
+  const prepared = await source.getPage(1);
+  assert.match(prepared, /Берём формулу \(1\.2\.1\)\.\s+где qi/u);
+  assert.match(prepared, /KHT = KPNKKT/u);
+  assert.doesNotMatch(prepared, /⎛|—————/u);
+  plan.science.formulas[1].shift();
+  assert.match(await source.getPage(1), /⎛/u);
+  assert.equal(analysis.formulas[1].length, 2);
 });

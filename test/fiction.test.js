@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fictionSections } from '../src/sections.js';
-import { analyzeScience, fictionPlan, scientificPlan, scienceSummary, upgradeFiction, withoutScience } from '../src/science.js';
+import { analyzeScience, fictionPlan, scientificPlan, scienceSummary, upgradePlan, withoutScience } from '../src/science.js';
 import { readPdfItems } from '../src/pdf-text.js';
 import { reviewBlocks } from '../src/science-ui.js';
 import { openBookmark } from '../src/bookmark.js';
@@ -99,7 +99,7 @@ test('a word spans footnotes, a page number and a running title without losing p
   const old = structuredClone(plan);
   delete old.science.running;
   old.science.footnotes = {};
-  const updated = upgradeFiction(old,{page:2,word:0,offset:6,finished:false},data);
+  const updated = upgradePlan(old,{page:2,word:0,offset:6,finished:false},data);
   assert.equal(updated.position.page,1);
   assert.equal(updated.position.offset,first.indexOf('кре'));
   assert.deepEqual(updated.plan.science.totals,[0,4,7]);
@@ -137,7 +137,7 @@ test('old positions in supplements keep the supplement, manual exclusions and di
   plan.science.references=null;
   plan.headers=false;
   const anchor = {page:2,word:3,offset:24,finished:false};
-  const updated = upgradeFiction(plan,anchor,data);
+  const updated = upgradePlan(plan,anchor,data);
   assert.equal(updated.plan.science.references,null);
   assert.equal(updated.plan.headers,false);
   assert.deepEqual(updated.plan.omit,plan.omit);

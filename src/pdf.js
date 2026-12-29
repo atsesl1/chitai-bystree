@@ -53,6 +53,14 @@ export function openPdf(name, buffer, knownId) {
       count: pdf.numPages,
       pdf: true,
       getLayout, suggestTitle,
+      async renderPage(number, canvas) {
+        const page = await pdf.getPage(number);
+        const { width, height } = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(1400 / width, 2048 / height) });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvas, viewport }).promise;
+      },
       async getPage(number) { return (await getLayout(number)).text; },
     };
   })();

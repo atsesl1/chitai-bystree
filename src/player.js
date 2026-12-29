@@ -237,6 +237,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     index = position;
     if (changed) {
       preview.open = false;
+      summary.textContent = source?.pdf ? 'Начало страницы ' + page : 'Начало текста';
       excerpt.textContent = tokens.slice(0, 17).join(' ') + (tokens.length > 17 ? '…' : '');
     }
   }
@@ -560,7 +561,6 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     loading = false;
     skipped.clear();
     showTitle(source?.title ?? 'Ожидание текста');
-    summary.textContent = source?.prepared ? 'Выбранный текст' : 'Начало текста';
     describe();
     render();
     return next ? nextPage(restore?.page ?? next.firstPage ?? 1, false, false, restore) : Promise.resolve();
