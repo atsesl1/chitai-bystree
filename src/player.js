@@ -1,6 +1,9 @@
 import { element } from './dom.js';
 import { clampSpeed, focusWord, pageTokens, wordsFrom } from './text.js';
-import { rhythmFactors, wordDelay } from './rhythm.js';
+import { rhythmFactors, groupDelay, groupEnd } from './rhythm.js';
+import { sentenceStarts, sentenceTarget } from './sentences.js';
+import { showOriginal } from './original.js';
+import { bindGestures } from './gestures.js';
 
 export function remainingTime(remainingWords, speed) {
   const seconds = Math.ceil(remainingWords * 60 / clampSpeed(speed));
@@ -9,18 +12,20 @@ export function remainingTime(remainingWords, speed) {
   return seconds + ' с';
 }
 
-const sentences = new Intl.Segmenter('ru', { granularity: 'sentence' });
 const rhythms = {
-  steady: ['Ровный', 'Все слова остаются на экране одинаковое время.'],
+  steady: ['Ровный', 'На каждое слово отводится одинаковое время независимо от его длины и знаков препинания.'],
   adaptive: ['Адаптивный', 'Длинные слова видны дольше. После запятой пауза короче, чем в конце предложения.'],
   science: ['Научный', 'Числа, единицы измерения и сокращения видны дольше, чем в адаптивном режиме.'],
 };
 
-export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, onRhythm, onPrepare, onPosition, onSettings, slot } = {}) {
+export function createPlayer(root, {
+  speed = 250, rhythm, groupSize = 1, ramp = true, onPreferences, onPrepare, onPosition, onSettings, slot,
+} = {}) {
   let source;
   let page = 1;
   let pageData;
   let words = [];
+  let starts = new Set();
   let index = 0;
   let playing = false;
   let finished = false;
@@ -31,6 +36,8 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   let previewTimer;
   let request = 0;
   let resumeAfterLoad = false;
+  let noticeTimer;
+  let originalOpen = false;
   const skipped = new Set();
   speed = clampSpeed(speed);
   if (!Object.hasOwn(rhythms, rhythm)) rhythm = 'adaptive';
@@ -75,7 +82,11 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   const readingView = element('dialog', 'reading-focus', '', { 'aria-label': 'Чтение', autofocus: '' });
   const pauseArea = element('button', 'focus-pause', '', { type: 'button', 'aria-label': 'Пауза' });
   const settings = element('button', 'focus-settings', 'Настройки', { type: 'button' });
-  readingView.append(pauseArea, settings);
+  const original = element('button', 'focus-original', 'Оригинал PDF', { type: 'button', 'aria-haspopup': 'dialog' });
+  const context = element('p', 'focus-context');
+  const notice = element('div', 'focus-notice', '', { role: 'status' });
+  context.hidden = original.hidden = true;
+  readingView.append(pauseArea, context, notice, original, settings);
 
   const progress = element('progress', 'progress-bar', '', {
     value: 0, max: 1, 'aria-label': 'Прогресс чтения',
@@ -104,28 +115,47 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   rhythmHeader.append(element('span', '', 'Ритм'), tryRhythm);
   const picker = element('div', 'rhythm-picker', '', { role: 'radiogroup', 'aria-label': 'Ритм чтения' });
   const rhythmHint = element('p', 'rhythm-hint', rhythms[rhythm][1], { 'aria-live': 'polite' });
-  function updateSpeedLabel() {
+  const groupPicker = element('div', 'rhythm-picker group-picker', '', { role: 'radiogroup', 'aria-label': 'Слов на экране' });
+  const rampRow = element('label', 'ramp-row');
+  const rampToggle = element('input', '', '', { type: 'checkbox' });
+  rampRow.append(element('span', '', 'Плавный старт'), rampToggle);
+  const bookNote = element('p', 'book-pref-note', 'Темп и число слов сохраняются для этой книги.');
+
+  function setPreferences(next) {
+    stopPreview();
+    speed = clampSpeed(next.speed);
+    const oldRhythm = rhythm;
+    rhythm = Object.hasOwn(rhythms, next.rhythm) ? next.rhythm : 'adaptive';
+    groupSize = [2, 3].includes(next.groupSize) ? next.groupSize : 1;
+    ramp = next.ramp !== false;
+    speedInput.value = String(speed);
+    rampToggle.checked = ramp;
+    picker.querySelector('input[value="' + rhythm + '"]').checked = true;
+    groupPicker.querySelector('input[value="' + groupSize + '"]').checked = true;
     speedLabel.textContent = rhythm === 'steady' ? 'Скорость' : 'Средняя скорость';
     speedInput.setAttribute('aria-label', speedLabel.textContent + ' в словах в минуту');
+    rhythmHint.textContent = rhythms[rhythm][1];
+    if (!factors || oldRhythm !== rhythm) factors = rhythmFactors(words, rhythm, pageData?.paragraphEnds);
+    render();
   }
-  updateSpeedLabel();
-  for (const [mode, [label, hint]] of Object.entries(rhythms)) {
+
+  function changePreferences(change) {
+    setPreferences({ speed, rhythm, groupSize, ramp, ...change });
+    onPreferences?.({ speed, rhythm, groupSize, ramp });
+    if (playing) schedule();
+  }
+  function optionFor(container, name, value, label) {
     const option = element('label');
-    const radio = element('input', '', '', { type: 'radio', name: 'reading-rhythm', value: mode });
-    radio.checked = mode === rhythm;
-    radio.onchange = () => {
-      stopPreview();
-      rhythm = mode;
-      updateSpeedLabel();
-      factors = rhythmFactors(words, rhythm, pageData?.paragraphEnds);
-      rhythmHint.textContent = hint;
-      onRhythm?.(mode);
-      render();
-    };
+    const radio = element('input', '', '', { type: 'radio', name: 'reading-' + name, value });
+    radio.onchange = () => changePreferences({ [name]: value });
     option.append(radio, element('span', '', label));
-    picker.append(option);
+    container.append(option);
   }
-  rhythmField.append(rhythmHeader, picker, rhythmHint);
+  for (const [mode, [label]] of Object.entries(rhythms)) optionFor(picker, 'rhythm', mode, label);
+  for (const size of [1, 2, 3]) optionFor(groupPicker, 'groupSize', size, size === 1 ? '1 слово' : size + ' слова');
+  rampToggle.onchange = () => changePreferences({ ramp: rampToggle.checked });
+  rhythmField.append(rhythmHeader, picker, rhythmHint, element('div', 'group-heading', 'Слов на экране'), groupPicker,
+    rampRow, element('p', 'ramp-hint', 'Первые восемь слов после старта и паузы сменяются медленнее.'));
   const controls = element('div', 'player-controls');
   controls.append(play, phrase);
   if (science) controls.append(science);
@@ -134,7 +164,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   if (prepare) toolbar.append(prepare);
   toolbar.append(back);
   if (slot) {
-    slot.append(stage, speedField, rhythmField);
+    slot.append(stage, bookNote, speedField, rhythmField);
     toolbar.append(quickSpeed);
     quickSpeed.onclick = onSettings;
   } else toolbar.append(speedField);
@@ -155,7 +185,6 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   content.append(bookmarkContext, preview, progressRow, controls, toolbar, status);
   if (!slot) content.append(rhythmField);
   root.append(heading, content, readingView);
-  speedInput.value = String(speed);
 
   // The focus letter is fixed. Each side must fit its own half, including wide glyphs.
   function fitWord() {
@@ -181,18 +210,22 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   }
 
   function showWord(currentWord) {
-    const token = currentWord ?? 'чтение';
+    const token = currentWord ?? ['', 'чтение', 'Читай быстрее', 'В удобном темпе'][groupSize];
     const [before, center, after] = focusWord(token);
     left.textContent = before;
     focus.textContent = center;
     right.textContent = after;
-    word.setAttribute('aria-label', currentWord ?? 'Готово к чтению');
+    word.setAttribute('aria-label', token);
     word.classList.toggle('word-placeholder', !currentWord);
     fitWord();
   }
 
+  function endOfGroup() {
+    return groupEnd(index, groupSize, words.length, starts);
+  }
+
   function render() {
-    if (!previewTimer) showWord(words[index]);
+    if (!previewTimer) showWord(words.length ? words.slice(index, endOfGroup()).join(' ') : undefined);
     const info = progressInfo();
     progress.value = info.fraction;
     percent.textContent = Math.floor(info.fraction * 100) + '%';
@@ -204,6 +237,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     phrase.hidden = !index && page === (source?.firstPage ?? 1) || finished;
     back.disabled = loading || !words.length || (page === (source?.firstPage ?? 1) && index === 0);
     pagePicker.hidden = !source?.pdf;
+    bookNote.hidden = !source?.pdf;
     if (prepare) {
       science.hidden = prepare.hidden = !source?.pdf;
       science.setAttribute('aria-pressed', String(!!source?.scientific));
@@ -236,6 +270,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     if (changed) factors = rhythmFactors(words, rhythm, data.paragraphEnds);
     index = position;
     if (changed) {
+      starts = sentenceStarts(tokens, data.paragraphEnds);
       preview.open = false;
       summary.textContent = source?.pdf ? 'Начало страницы ' + page : 'Начало текста';
       excerpt.textContent = tokens.slice(0, 17).join(' ') + (tokens.length > 17 ? '…' : '');
@@ -243,10 +278,10 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   }
 
   function showBookmarkContext(full = false) {
-    const text = words.join(' ');
-    const segment = sentences.segment(text).containing(words.slice(0, index + 1).join(' ').length - 1);
-    const first = wordsFrom(text.slice(0, segment.index)).length;
-    const last = first + wordsFrom(segment.segment).length;
+    let first = index;
+    let last = index + 1;
+    while (first && !starts.has(first)) first--;
+    while (last < words.length && !starts.has(last)) last++;
     const start = full ? first : Math.max(first, index - 8);
     const end = full ? last : Math.min(last, index + 9);
     const before = words.slice(start, index).join(' ');
@@ -264,7 +299,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     bookmarkContext.hidden = false;
   }
 
-  function pause() {
+  function pause(quiet = false) {
     stopPreview();
     clearTimeout(timer);
     // If the next page is still loading, pause on the word actually on screen.
@@ -275,11 +310,19 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     resumeAfterLoad = false;
     playing = false;
     pauseArea.setAttribute('aria-label', 'Продолжить чтение');
-    settings.hidden = false;
+    settings.hidden = quiet;
+    original.hidden = quiet || !source?.renderPage;
     render();
   }
 
   function exitReading() {
+    gestures.cancel();
+    clearTimeout(noticeTimer);
+    notice.textContent = '';
+    if (loading && readingView.open) {
+      request++;
+      loading = false;
+    }
     pause();
     if (readingView.open) {
       readingView.close();
@@ -301,7 +344,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     clearTimeout(previewTimer);
     previewTimer = undefined;
     tryRhythm.textContent = 'Попробовать';
-    showWord(words[index]);
+    render();
   }
 
   // The sample uses the same display and timing, but never changes the book or its bookmark.
@@ -309,14 +352,16 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     if (previewTimer) return stopPreview();
     const sample = wordsFrom('Когда почва прогрелась, семена проросли. За пять дней ростки вытянулись на 2,5 см.');
     const sampleFactors = rhythmFactors(sample, rhythm);
+    const sampleStarts = sentenceStarts(sample);
     tryRhythm.textContent = 'Остановить';
     stage.scrollIntoView({ block: 'nearest' });
     let i = 0;
     function advance() {
       if (i === sample.length) return stopPreview();
-      showWord(sample[i]);
-      previewTimer = setTimeout(advance, wordDelay(sampleFactors[i], speed, rhythm, i));
-      i++;
+      const end = groupEnd(i, groupSize, sample.length, sampleStarts);
+      showWord(sample.slice(i, end).join(' '));
+      previewTimer = setTimeout(advance, groupDelay(sampleFactors, i, end, speed, i, ramp));
+      i = end;
     }
     advance();
   };
@@ -325,29 +370,30 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
 
   function schedule(previousDue = performance.now()) {
     clearTimeout(timer);
-    const delay = wordDelay(factors[index], speed, rhythm, step);
+    const end = endOfGroup();
+    const delay = groupDelay(factors, index, end, speed, step, ramp);
     const now = performance.now();
     // Compensate for rendering time, never race through missed words after a stall.
     const due = Math.max(previousDue + delay, now + .9 * delay);
     timer = setTimeout(() => {
-      step++;
-      if (++index < words.length) {
+      step += end - index;
+      if (end < words.length) {
+        index = end;
         render();
         savePosition();
         schedule(due);
       } else {
-        index = words.length - 1;
         void nextPage(page + 1, true, true);
       }
     }, due - now);
   }
 
   function start(continuation = false) {
-    if (!words.length || loading || document.hidden) return;
+    if (!words.length || loading || originalOpen || document.hidden) return;
     stopPreview();
     if (!continuation) step = 0;
     pauseArea.setAttribute('aria-label', 'Пауза');
-    settings.hidden = true;
+    settings.hidden = original.hidden = true;
     if (!readingView.open) {
       readingView.append(word);
       readingView.showModal();
@@ -402,7 +448,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
           else if (moved) describe('Слово закладки исключено. Открыто следующее доступное слово.');
           else describe();
         }
-        else describe();
+        else describe(source.pdf ? '' : 'Удерживайте экран во время чтения, чтобы увидеть абзац.');
         savePosition();
         render();
         if (resumeAfterLoad && !finished) start(continuation);
@@ -410,6 +456,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
         return;
       }
       if (continuation) {
+        index = words.length - 1;
         finished = true;
         exitReading();
         savePosition();
@@ -481,46 +528,77 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     }
   }
 
-  async function sentence() {
-    if (loading || !words.length) return;
-    pause();
+  function notify(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 1050);
+  }
+
+  async function sentence(direction = 0, resume = true) {
+    if ((loading && !playing) || !words.length) return;
+    pause(resume);
     const activeRequest = ++request;
-    resumeAfterLoad = true;
+    const current = () => activeRequest === request;
+    resumeAfterLoad = resume;
     loading = true;
     render();
-    let target;
-    let nextWord;
     try {
-      for (let number = page; number >= (source.firstPage ?? 1); number--) {
-        if (source.includesPage && !source.includesPage(number)) continue;
-        const data = number === page ? pageData : await pageWords(number);
-        if (activeRequest !== request) return;
-        if (!data.tokens.length) continue;
-        // Include the first word on the next page to test a sentence break at the page edge.
-        const sample = number === page ? words.slice(0, index + 1) : [...data.tokens, nextWord];
-        const text = sample.join(' ');
-        const boundary = sentences.segment(text).containing(text.length - 1).index;
-        const start = boundary ? wordsFrom(text.slice(0, boundary)).length : 0;
-        if (start < data.tokens.length) target = { number, data, start };
-        if (start) break;
-        nextWord = data.tokens[0];
-      }
-      usePage(target.number, target.data, target.start);
-      finished = false;
-      savePosition();
-      describe();
+      const target = await sentenceTarget(source, page, pageData, index, direction, pageWords, current);
+      if (!current()) return;
+      if (target) {
+        usePage(target.number, target.data, target.start);
+        finished = false;
+        savePosition();
+        describe();
+      } else notify('Последнее предложение');
       loading = false;
       if (resumeAfterLoad) start();
     } catch {
-      if (activeRequest === request) {
+      if (current()) {
         exitReading();
         describe('Не удалось найти начало предложения. Закладка сохранена.');
       }
     } finally {
-      if (activeRequest === request) {
+      if (current()) {
         loading = false;
         render();
       }
+    }
+  }
+
+  function showContext(visible) {
+    readingView.classList.toggle('show-context', visible);
+    context.hidden = !visible;
+    if (!visible) return context.replaceChildren();
+    // Bound a page without paragraph markup, e.g. a long pasted article.
+    let first = index;
+    let last = endOfGroup();
+    while (first && index - first < 100 && !pageData.paragraphEnds?.has(first - 1)) first--;
+    while (last < words.length && last - index < 100 && !pageData.paragraphEnds?.has(last - 1)) last++;
+    const mark = element('mark', '', words.slice(index, endOfGroup()).join(' '));
+    const text = element('span');
+    const before = words.slice(first, index).join(' ');
+    const after = words.slice(endOfGroup(), last).join(' ');
+    text.append(before ? before + ' ' : '', mark, after ? ' ' + after : '');
+    context.replaceChildren(text);
+    const box = mark.getBoundingClientRect();
+    context.scrollTop += box.top + box.height / 2 - context.getBoundingClientRect().top - context.clientHeight / 2;
+  }
+
+  function adjust(direction) {
+    changePreferences({ speed: speed + direction * 25 });
+    notify(speedValue.textContent);
+  }
+
+  async function viewOriginal() {
+    if (!source?.renderPage || originalOpen || (loading && !playing)) return;
+    pause();
+    originalOpen = true;
+    try {
+      await showOriginal(source, page);
+    } finally {
+      originalOpen = false;
+      if (readingView.open) pauseArea.focus({ preventScroll: true });
     }
   }
 
@@ -546,7 +624,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   const onVisibility = () => {
     if (document.hidden) {
       stopPreview();
-      if (playing) pause();
+      cancelInteraction();
       // A page that finishes loading after the tab returns should stay paused too.
       resumeAfterLoad = false;
     }
@@ -566,24 +644,53 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     return next ? nextPage(restore?.page ?? next.firstPage ?? 1, false, false, restore) : Promise.resolve();
   }
 
-  pauseArea.addEventListener('click', toggle);
+  const gestures = bindGestures(pauseArea, {
+    freeze() {
+      if (loading && !playing) return null;
+      const resume = playing;
+      pause(resume);
+      return resume;
+    },
+    pause, start, toggle, context: showContext, move: sentence, adjust,
+  });
+  function cancelInteraction() {
+    gestures.cancel();
+    if (readingView.open) pause();
+  }
+  original.addEventListener('click', viewOriginal);
   settings.addEventListener('click', () => { exitReading(); onSettings?.(); });
   readingView.addEventListener('cancel', event => {
     event.preventDefault();
     exitReading();
   });
   readingView.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.target !== settings && (event.code === 'Space' || event.key === 'Enter')) {
-      event.preventDefault();
-      if (!event.repeat) toggle();
-    } else if (event.key === 'ArrowLeft' && !back.disabled) {
+    if (event.altKey || event.ctrlKey || event.metaKey || gestures.active || originalOpen) return;
+    if (event.shiftKey && event.key === 'ArrowLeft') {
       event.preventDefault();
       void rewind();
+    } else if (event.shiftKey) return;
+    else if (event.target !== settings && event.target !== original && (event.code === 'Space' || event.key === 'Enter')) {
+      event.preventDefault();
+      if (!event.repeat) toggle();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      void sentence(event.key === 'ArrowLeft' ? -1 : 1, playing);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      adjust(event.key === 'ArrowUp' ? 1 : -1);
+    } else if (event.code === 'KeyC' && !event.repeat) {
+      event.preventDefault();
+      gestures.show();
+    } else if (event.code === 'KeyP' && !event.repeat) {
+      event.preventDefault();
+      void viewOriginal();
     }
   });
+  readingView.addEventListener('keyup', event => {
+    if (event.code === 'KeyC') gestures.hide();
+  });
   play.addEventListener('click', toggle);
-  phrase.addEventListener('click', sentence);
+  phrase.addEventListener('click', () => sentence());
   back.addEventListener('click', rewind);
   pageInput.addEventListener('change', () => {
     const number = Math.min(source.count, Math.max(1, Math.trunc(Number(pageInput.value)) || page));
@@ -593,18 +700,14 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
   pageInput.addEventListener('keydown', event => {
     if (event.key === 'Enter') pageInput.blur();
   });
-  speedInput.addEventListener('input', () => {
-    stopPreview();
-    speed = clampSpeed(speedInput.value);
-    onSpeed(speed);
-    render();
-    if (playing) schedule();
-  });
+  speedInput.addEventListener('input', () => changePreferences({ speed: speedInput.value }));
+  window.addEventListener('blur', cancelInteraction);
   document.addEventListener('visibilitychange', onVisibility);
-  render();
+  setPreferences({ speed, rhythm, groupSize, ramp });
 
   return {
     setSource,
+    setPreferences,
     get speed() { return speed; },
     get ready() { return !play.disabled; },
     rename(name) { showTitle(source.title = name); },
@@ -613,6 +716,7 @@ export function createPlayer(root, { speed = 250, onSpeed = () => {}, rhythm, on
     pause,
     shortcut,
     destroy() {
+      window.removeEventListener('blur', cancelInteraction);
       sizes.disconnect();
       request++;
       exitReading();

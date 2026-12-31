@@ -1,3 +1,5 @@
+import { abbreviation } from './rhythm.js';
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const wordCharacter = /[\p{L}\p{N}]/u;
 
@@ -5,20 +7,25 @@ export function wordsFrom(text) {
   return text.replace(/\u00ad/g, '').trim().match(/\S+/gu) ?? [];
 }
 
-// A single newline in a PDF is usually a wrapped line, not a paragraph break.
+// PDF lines usually wrap mid-sentence. Keep a break for a new speaker, a
+// sentence ending at the margin or a blank line. Never change word offsets.
 export function pageTokens(text) {
   if (!wordCharacter.test(text)) return { tokens: [] };
-  const paragraphs = text.split(/\r?\n[^\S\r\n]*\r?\n|\u2029/u);
-  if (paragraphs.length === 1) return { tokens: wordsFrom(text) };
+  if (!/[\n\u2029]/u.test(text)) return { tokens: wordsFrom(text) };
   const tokens = [];
   const paragraphEnds = new Set();
-  for (const paragraph of paragraphs) {
-    const words = wordsFrom(paragraph);
-    if (!words.length) continue;
-    if (tokens.length) paragraphEnds.add(tokens.length - 1);
+  let blank = false;
+  for (const line of text.replaceAll('\u2029', '\n\n').split('\n')) {
+    const words = wordsFrom(line);
+    if (!words.length) { blank = true; continue; }
+    const previous = tokens.at(-1);
+    const dialogue = /^[—–](?:$|[«“„\p{Lu}])/u.test(words[0]);
+    if (previous && (blank || dialogue || (/[.!?…][»”"]?$/u.test(previous) &&
+      !abbreviation.test(previous) && /^[«“„\p{Lu}\d]/u.test(words[0])))) paragraphEnds.add(tokens.length - 1);
+    blank = false;
     for (const word of words) tokens.push(word);
   }
-  return { tokens, paragraphEnds };
+  return paragraphEnds.size ? { tokens, paragraphEnds } : { tokens };
 }
 
 export function focusWord(word) {

@@ -2,6 +2,7 @@ import { analyzeScience, endsAfter, fictionPlan, pageLayout, scienceSummary, sci
 import { includesPage, joinedAnchor, preparedText } from './reading-plan.js';
 import { remainingTime } from './player.js';
 import { element } from './dom.js';
+import { showOriginal } from './original.js';
 
 const cache = new WeakMap();
 const format = number => number.toLocaleString('ru-RU');
@@ -185,27 +186,7 @@ function showScans(pagesWithoutText, pdf) {
   if (pagesWithoutText.includes(Number(selected))) select.value = selected;
   get('scan-note').textContent = (pagesWithoutText.length === 1 ? 'На стр. ' + pagesWithoutText[0] + ' нет распознанного текста.' :
     'Страниц без распознанного текста — ' + pagesWithoutText.length + '.') + ' Пропустим при чтении. Возможно, здесь скан или иллюстрация.';
-  get('show-page').onclick = async () => {
-    const dialog = document.getElementById('original-dialog');
-    const status = dialog.querySelector('p');
-    const image = document.getElementById('original-image');
-    const n = Number(select.value);
-    const canvas = element('canvas', '', '', { role: 'img', 'aria-label': 'Оригинал страницы ' + n });
-    document.getElementById('original-title').textContent = pages(n);
-    image.replaceChildren(canvas);
-    status.textContent = 'Открываем страницу…';
-    dialog.onclose = () => image.replaceChildren();
-    dialog.showModal();
-    try {
-      await pdf.renderPage(n, canvas);
-      if (canvas.isConnected) status.textContent = '';
-    } catch {
-      if (canvas.isConnected) {
-        canvas.remove();
-        status.textContent = 'Не удалось показать страницу. Проверьте её в исходном PDF.';
-      }
-    }
-  };
+  get('show-page').onclick = () => showOriginal(pdf, Number(select.value));
 }
 
 export function openScience(pdf, plan, speed, initial = false, position) {

@@ -2,6 +2,7 @@ import { readBook, saveBook, updateBook } from './library.js';
 import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
+import { createPreferences } from './preferences.js';
 import { createPreparation } from './prepare.js';
 import { analyzeScience, scienceSummary, upgradePlan } from './science.js';
 import { textSource } from './text.js';
@@ -15,8 +16,6 @@ const paste = get('paste-dialog');
 const importStatus = get('import-status');
 const dropZone = get('drop-zone');
 const setup = get('setup-dialog');
-const speedKey = 'reading-speed';
-const rhythmKey = 'chitai:rhythm';
 let bookmark;
 let activeId;
 let currentImport;
@@ -25,17 +24,15 @@ let generation = 0;
 let restoring;
 let position;
 let pdf;
-let savedSpeed;
-let savedRhythm;
-try {
-  savedSpeed = localStorage.getItem(speedKey);
-  savedRhythm = localStorage.getItem(rhythmKey);
-} catch {}
+let storage;
+try { storage = localStorage; } catch {}
+const preferences = createPreferences(storage);
 const player = createPlayer(reader, {
-  speed: savedSpeed,
-  rhythm: savedRhythm,
-  onRhythm(value) {
-    try { localStorage.setItem(rhythmKey, value); } catch {}
+  ...preferences.load(),
+  onPreferences(settings) {
+    if ((pdf && !activeId) || !preferences.save(activeId, settings)) {
+      showImportStatus('Не удалось сохранить настройки чтения на устройстве.');
+    }
   },
   slot: get('preview-slot'),
   onSettings: openSettings,
@@ -47,9 +44,6 @@ const player = createPlayer(reader, {
     recent.progress(activeId, next);
   },
   onPrepare: (page, science) => preparation.open(page, science),
-  onSpeed(speed) {
-    try { localStorage.setItem(speedKey, speed); } catch {}
-  },
 });
 const preparation = createPreparation(async (source, plan, restart, autoplay) => {
   const ticket = generation;
@@ -105,6 +99,7 @@ function clearImport() {
   upgrading?.abort();
   void player.setSource(null);
   bookmark = position = activeId = pdf = null;
+  player.setPreferences(preferences.load());
   preparation.setPdf(null);
   currentImport?.cancel();
   currentImport = null;
@@ -163,6 +158,7 @@ async function importPdf(file, book, automatic = false, repair) {
     if (ticket !== generation) return;
     pdf = source;
     activeId = source.id;
+    if (activeId) player.setPreferences(preferences.load(activeId));
     recent.select(activeId);
     showImportStatus('');
     const storageWarning = () => showImportStatus('Не удалось сохранить закладку на этом устройстве.');
@@ -315,7 +311,7 @@ get('pasted-text').addEventListener('input', event => {
   event.currentTarget.removeAttribute('aria-invalid');
 });
 get('demo-button').addEventListener('click', () => {
-  loadText('Попробуйте читать в удобном темпе. Смотрите на выделенную букву в центре экрана. Слова будут сменять друг друга. Если мысль требует внимания, поставьте чтение на паузу или вернитесь на десять слов назад. Когда будете готовы, откройте свой документ.', 'Пример');
+  loadText('Смотрите на выделенную букву. Удерживайте экран, чтобы увидеть абзац. Отпустите, и чтение продолжится. Попробуйте провести вверх, чтобы ускориться, или вниз, чтобы замедлиться. Проведите влево, чтобы вернуться к предыдущему предложению. Одно касание ставит чтение на паузу. Коснитесь экрана ещё раз, чтобы продолжить.', 'Пример');
 });
 document.addEventListener('keydown', event => {
   if (!document.querySelector('dialog[open]')) player.shortcut(event);

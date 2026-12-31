@@ -321,6 +321,7 @@ export function plannedSource(pdf, plan) {
   }
   return {
     title: pdf.title, count: pdf.count, pdf: true, prepared, firstPage, lastPage, getPage, scientific: !!plan.science,
+    renderPage: pdf.renderPage,
     async anchor(position) {
       if (!plan.science?.joins || plan.mode !== 'book' || !(position?.page > 1)) return position;
       try {

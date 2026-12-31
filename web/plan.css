@@ -211,14 +211,27 @@
 .skip-head button { font-size: .9375rem; margin-inline-end: -.5rem; flex-shrink: 0; }
 #original-dialog {
   width: min(52rem, 100% - 2rem);
+  height: min(64rem, 100dvh - 2rem);
   overflow: hidden;
   padding: 0;
 }
 #original-dialog[open] { display: flex; flex-direction: column; }
-#original-dialog .setup-head { margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+#original-dialog .setup-head { margin: 0; padding: .5rem 1rem .5rem .5rem; border-bottom: 1px solid var(--line); gap: .5rem; flex-wrap: wrap; }
+#original-dialog .plan-page-nav { width: auto; margin-right: auto; flex-wrap: nowrap; color: var(--ink); }
+#original-dialog .plan-page-nav button { min-height: 2.75rem; }
+#original-title { font-size: 1rem; text-align: center; letter-spacing: normal; }
+#original-zoom { white-space: nowrap; }
+#original-zoom::after { content: attr(aria-label); }
+#original-dialog:has(.zoomed) #original-zoom path:last-child { display: none; }
 #original-dialog [role=status] { padding: 1rem; }
-#original-image { overflow: auto; overscroll-behavior: contain; }
+#original-retry { align-self: flex-start; margin-inline: .5rem; }
+#original-image { flex: 1; overflow: auto; overscroll-behavior: contain; }
+#original-image:focus-visible { outline-offset: -3px; }
 #original-image canvas { display: block; width: 100%; height: auto; }
+#original-image.zoomed canvas { width: 200%; }
+@media (max-width: 28rem) {
+  #original-zoom::after { content: none; }
+}
 #science-anchor:not(:empty), #science-selection { margin-top: .75rem; line-height: 1.4; font-size: .9375rem; }
 #science-selection { color: var(--muted); }
 #science-anchor:not(:empty) { font-weight: 600; }
@@ -253,6 +266,7 @@
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   #plan-dialog .setup-head { padding-top: .5rem; }
+  #original-dialog .setup-head { order: 1; border-top: 1px solid var(--line); border-bottom: 0; }
   #science-dialog .setup-head { padding-block: .5rem; }
   .science-actions { gap: .5rem; padding-block: .75rem; }
   .science-actions button { padding-inline: .5rem; flex: 1 0 auto; max-width: 100%; }

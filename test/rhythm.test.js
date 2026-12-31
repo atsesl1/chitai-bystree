@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rhythmFactors, wordDelay } from '../src/rhythm.js';
+import { rhythmFactors, groupDelay, groupEnd } from '../src/rhythm.js';
 import { pageTokens, wordsFrom } from '../src/text.js';
 
-test('steady holds each word for the original interval, including on resume', () => {
+test('steady holds each word for the original interval with the ramp off', () => {
   for (const speed of [100, 250, 800]) {
     const factors = rhythmFactors(['И', 'многообразие', '24,5%.'], 'steady');
-    assert.deepEqual(Array.from(factors, (f, i) => wordDelay(f, speed, 'steady', i)), Array(3).fill(60_000 / speed));
+    assert.deepEqual(Array.from(factors, (_, i) => groupDelay(factors, i, i+1, speed, i, false)), Array(3).fill(60_000 / speed));
   }
 });
 
@@ -51,12 +51,30 @@ test('each page keeps its time budget and no outlier can monopolize it', () => {
   }
 });
 
-test('a brief soft start ends after the third word and scales with speed', () => {
-  for (const mode of ['adaptive', 'science']) {
-    const [a, b, c, d] = [0, 1, 2, 3].map(step => wordDelay(1, 300, mode, step));
-    assert.ok(a > b && b > c && c > d);
-    assert.equal(d, 200);
-    assert.equal(wordDelay(1, 600, mode, 0), a / 2);
+test('the optional ramp ends after eight words, including across page breaks', () => {
+  const first = groupDelay([1], 0, 1, 300, 0, true);
+  assert.equal(first, 320);
+  assert.equal(groupDelay([1], 0, 1, 600, 0, true), first / 2);
+  let prev = first;
+  for (let i = 1; i <= 8; i++) {
+    const delay = groupDelay([1], 0, 1, 300, i, true);
+    assert.ok(delay < prev);
+    prev = delay;
+  }
+  assert.equal(prev, 200);
+});
+
+test('groups respect sentence and page boundaries and sum the individual durations', () => {
+  const starts = new Set([0, 2, 6]);
+  assert.equal(groupEnd(0, 3, 7, starts), 2);
+  assert.equal(groupEnd(2, 3, 7, starts), 5);
+  assert.equal(groupEnd(6, 3, 7, starts), 7);
+  const factors = rhythmFactors(['И', 'почву', 'исследовали.'], 'science');
+  for (const ramp of [true, false]) {
+    const group = groupDelay(factors, 0, 3, 300, 0, ramp);
+    const singles = factors.reduce((sum, _, i) => sum + groupDelay(factors, i, i+1, 300, i, ramp), 0);
+    assert.ok(Math.abs(group - singles) < 1e-8);
+    if (!ramp) assert.ok(Math.abs(group - 600) < 1e-8);
   }
 });
 

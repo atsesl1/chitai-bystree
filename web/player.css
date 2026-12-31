@@ -55,7 +55,7 @@
   font-size: .875rem; line-height: 1.35; font-weight: 550; cursor: pointer; padding: .6rem 0;
 }
 .text-preview p,.bookmark-context p { margin: 0; max-width: 64ch; color: var(--ink); font: 400 1.125rem/1.45 var(--serif); overflow-wrap: anywhere; }
-.bookmark-context mark { border-radius: .2em; background: var(--highlight); color: #281f18; padding-inline: .12em; font-weight: 600; }
+:is(.bookmark-context,.focus-context) mark { border-radius: .2em; background: var(--highlight); color: #281f18; padding-inline: .12em; font-weight: 600; }
 .progress-row { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; margin: 1rem 0 1.25rem; }
 .progress-bar {
   flex: 1 0 5rem; width: 100%; appearance: none; -webkit-appearance: none;
@@ -98,7 +98,7 @@
 .player-button:disabled { opacity: .56; cursor: default; }
 .speed-field { min-width: 0; }
 .speed-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .55rem; font-size: 1rem; color: var(--ink); }
-.speed-value { color: var(--accent); font-weight: 600; }
+.speed-value { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .speed-input { display: block; width: 100%; min-height: 2.75rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .rhythm-field { container-type: inline-size; }
 .article-dialog .rhythm-field { margin-top: .5rem; }
@@ -122,7 +122,17 @@
   box-shadow: 0 1px 3px #16292026;
 }
 .rhythm-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-.rhythm-hint { margin: .625rem 0 0; color: var(--muted); font-size: .9375rem; line-height: 1.4; min-height: 2lh; text-wrap: pretty; }
+.rhythm-hint, .ramp-hint, .book-pref-note {
+  margin: 0; color: var(--muted); font-size: .9375rem; line-height: 1.4; text-wrap: pretty;
+}
+.rhythm-hint { margin-top: .625rem; min-height: 2lh; }
+.group-heading { margin: 1rem 0 .5rem; }
+.group-picker { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.ramp-row {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  min-height: 2.75rem; margin-top: .625rem; cursor: pointer;
+}
+.ramp-row input { width: 1.375rem; height: 1.375rem; accent-color: var(--accent); cursor: pointer; }
 @container (max-width: 20rem) {
   .rhythm-picker span { font-size: .875rem; }
 }
@@ -225,15 +235,34 @@
 .focus-pause {
   position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%;
   border: 0; padding: 0; background: transparent; touch-action: pinch-zoom;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
-.focus-settings {
-  position: absolute; z-index: 4; right: max(1rem,env(safe-area-inset-right)); bottom: max(1rem,env(safe-area-inset-bottom));
+.focus-settings, .focus-original {
+  position: absolute; z-index: 4; bottom: max(1rem,env(safe-area-inset-bottom));
+  max-width: calc(50% - 1.25rem); overflow-wrap: anywhere;
   min-height: 44px; padding: .5rem .75rem; border: 0; border-radius: .5rem; background: transparent;
   color: #c8cbc1; font: 500 .95rem/1.4 system-ui, sans-serif; cursor: pointer;
 }
-.focus-settings:focus-visible { outline: 3px solid #ffab98; outline-offset: 2px; }
-@media (hover: hover) { .focus-settings:hover { background: #272d28; } }
+.focus-settings { right: max(1rem,env(safe-area-inset-right)); }
+.focus-original { left: max(1rem,env(safe-area-inset-left)); }
+:is(.focus-settings,.focus-original):focus-visible { outline: 3px solid #ffab98; outline-offset: 2px; }
+@media (hover: hover) { :is(.focus-settings,.focus-original):hover { background: #272d28; } }
+.focus-notice {
+  position: absolute; top: max(1rem,env(safe-area-inset-top)); justify-self: center;
+  margin: 0; padding: .5rem; background: inherit; color: #c8cbc1;
+  font: 500 1rem/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.focus-notice:empty { padding: 0; }
+.reading-focus.show-context::before, .reading-focus.show-context::after,
+.reading-focus.show-context :is(.word,.focus-settings,.focus-original,.focus-notice) { visibility: hidden; }
+.focus-context {
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; margin: 0;
+  padding: max(1.5rem,env(safe-area-inset-top)) max(1.25rem,env(safe-area-inset-right))
+    max(1.5rem,env(safe-area-inset-bottom)) max(1.25rem,env(safe-area-inset-left));
+  font: 400 max(1rem, clamp(1.125rem, 3cqi, 1.625rem) * var(--reading-size,1))/1.55 var(--serif, Georgia, serif);
+  overflow-wrap: anywhere; pointer-events: none;
+}
+.focus-context > span { flex: none; width: min(100%,64ch); margin: auto; }
 .player .focus-pause:focus-visible { outline: none; }
 .reading-focus:has(.focus-pause:focus-visible) .word-focus { text-decoration: underline; text-decoration-thickness: .06em; text-underline-offset: .12em; }
 html:has(.reading-focus[open]) { overflow: hidden; }

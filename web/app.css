@@ -29,7 +29,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 ::selection { color: var(--on-accent); background: var(--accent); }
-[hidden], [role=status]:empty { display: none !important; }
+[hidden], [role=status]:empty:not(.focus-notice) { display: none !important; }
 html:has(dialog[open]) { overflow: hidden; }
 body { margin: 0; min-height: 100dvh; padding: env(safe-area-inset-top) max(env(safe-area-inset-left), env(safe-area-inset-right)) env(safe-area-inset-bottom); }
 body.dragging { outline: 3px dashed var(--accent); outline-offset: -8px; }
@@ -138,6 +138,7 @@ textarea { display: block; width: 100%; margin-top: .5rem; resize: vertical; }
 #prefs-body { padding-inline: var(--inset); overflow: auto; overscroll-behavior: contain; scroll-padding-block: .375rem; }
 #preview-slot { padding-bottom: .875rem; border-bottom: 1px solid var(--line); margin-bottom: .5rem; }
 #preview-slot .reading-stage { height: clamp(6.5rem, 15dvh, 9.5rem); }
+#preview-slot .book-pref-note { margin-top: .75rem; }
 #preview-slot .speed-field { margin-top: .875rem; }
 .prefs-help { margin-bottom: .375rem; color: var(--muted); font-size: .9375rem; }
 .prefs-help summary { padding-block: .625rem; min-height: 2.75rem; cursor: pointer; color: var(--accent); font-weight: 600; }
@@ -161,8 +162,10 @@ textarea { display: block; width: 100%; margin-top: .5rem; resize: vertical; }
     grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
     column-gap: 1.25rem;
   }
-  #preview-slot .reading-stage { grid-row: span 2; height: auto; min-height: 7rem; }
-  #preview-slot .speed-field { margin-top: 0; }
+  #preview-slot .reading-stage { height: 7rem; }
+  #preview-slot .book-pref-note { grid-area: 2 / 1; }
+  #preview-slot .speed-field { grid-area: 1 / 2; margin-top: 0; align-self: center; }
+  #preview-slot .rhythm-field { grid-area: 2 / 2; }
 }
 @media (hover:hover) {
   .text-button:enabled:hover,.icon-button:hover,.close-button:hover,.recent-open:hover,.paste-button:enabled:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }

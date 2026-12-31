@@ -171,6 +171,36 @@
     const bounds = root.querySelector('.reading-stage').getBoundingClientRect();
     const edge = word.querySelector('.word-right').getBoundingClientRect().right;
     check(edge <= bounds.right, 'Окончание длинного слова обрезано');
+
+    player.setPreferences({ speed: 500, rhythm: 'steady', groupSize: 3, ramp: false });
+    const sampleBook = { title: 'Группы', pdf: true, count: 2, getPage: async n =>
+      n === 1 ? 'Начало. Река была широкой и тихой.\n\nЗатем стемнело.' : 'Наступила ночь.' };
+    await player.setSource(sampleBook, { page: 1, word: 1 });
+    const key = (key, code, type = 'keydown') => modal.dispatchEvent(new KeyboardEvent(type, { key, code }));
+    play.click();
+    tap.click();
+    check(word.textContent === 'Река была широкой' && position.word === 1, 'Группа должна начинаться с закладки');
+    checkGuide();
+    key('c', 'KeyC');
+    const paragraph = modal.querySelector('.focus-context');
+    check(!paragraph.hidden && paragraph.querySelector('mark').textContent === word.textContent &&
+      paragraph.textContent === 'Начало. Река была широкой и тихой.', 'Неверный абзац или выделение');
+    key('c', 'KeyC', 'keyup');
+    check(paragraph.hidden && !settings.hidden, 'Потеря паузы после просмотра абзаца');
+    key('ArrowUp');
+    check(player.speed === 525 && position.word === 1, 'Смена темпа сдвинула позицию');
+    key('ArrowRight');
+    await until(() => word.textContent === 'Затем стемнело.');
+    check(!settings.hidden && position.word === 6, 'Переход по предложениям снял паузу');
+    key('ArrowRight');
+    await until(() => position.page === 2);
+    check(word.textContent === 'Наступила ночь.', 'Группа пропустила начало страницы');
+    key('ArrowLeft');
+    await until(() => position.page === 1);
+    check(word.textContent === 'Затем стемнело.', 'Не удалось вернуться с соседней страницы');
+    tap.click();
+    await until(() => !modal.open);
+    check(position.page === 2 && position.word === 1 && position.finished, 'Потерян конец последней группы');
     document.querySelector('output').value = 'PASS';
   } catch (error) {
     document.querySelector('output').value = String(error);

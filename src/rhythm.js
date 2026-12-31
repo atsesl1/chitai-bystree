@@ -1,4 +1,4 @@
-const abbreviation = /^(?:\p{L}|(?:\p{L}\.)+\p{L}|рис|табл|стр|см|напр|др|им|год|гг|обл|акад|проф|ред|тыс|млн|млрд|fig|eq|dr|mr|mrs|prof|vs|al)\.$/iu;
+export const abbreviation = /^(?:\p{L}|(?:\p{L}\.)+\p{L}|рис|табл|стр|см|напр|др|им|год|гг|обл|акад|проф|ред|тыс|млн|млрд|fig|eq|dr|mr|mrs|prof|vs|al)\.$/iu;
 const units = /^(?:мкг|мг|кг|г|мкм|мм|см|км|м|мл|л|га|па|мпа|гц|кг\/га|мг\/кг|mg|kg|ml|mm|cm|hz|°[cс]|%|‰)$/iu;
 
 function weight(word, scientific, paragraphEnd) {
@@ -39,9 +39,18 @@ export function rhythmFactors(words, mode, paragraphEnds) {
   return factors;
 }
 
-const warmup = [.55, .28, .12];
+export function groupEnd(start, size, count, starts) {
+  let end = start + 1;
+  while (end < count && end - start < size && !starts.has(end)) end++;
+  return end;
+}
 
-export function wordDelay(factor, speed, mode, step) {
-  const extra = mode === 'steady' ? 0 : warmup[step] ?? 0;
-  return Math.min(2.4, factor + extra) * 60_000 / speed;
+// Keep words per minute independent of group size. The ramp spans words, not frames.
+export function groupDelay(factors, start, end, speed, step, ramp) {
+  let units = 0;
+  for (let i = start; i < end; i++, step++) {
+    const extra = ramp && step < 8 ? .6 * (1 - step / 8) ** 2 : 0;
+    units += factors[i] * (1 + extra);
+  }
+  return units * 60_000 / speed;
 }

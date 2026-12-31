@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f2eb">
-  <meta name="description" content="Читайте PDF и статьи по одному слову в выбранном темпе.">
+  <meta name="description" content="Читайте PDF и статьи в удобном темпе. На экране от одного до трёх слов.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/apple-touch.png">
@@ -92,9 +92,12 @@
         <select id="theme"><option value="paper">Бумага</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
       </label>
       <details class="prefs-help">
-        <summary>Управление чтением</summary>
-        <p>Коснитесь экрана или нажмите пробел для паузы. Повторите, чтобы продолжить. Стрелка влево возвращает на 10 слов.</p>
-        <p>В адаптивном и научном режимах скорость задаёт средний темп. При старте и после паузы первые три слова сменяются чуть медленнее.</p>
+        <summary>Жесты и клавиши</summary>
+        <p>Коснитесь экрана или нажмите пробел, чтобы остановиться. Повторите, чтобы продолжить с того же слова.</p>
+        <p>Удерживайте экран или клавишу C, чтобы увидеть абзац. Отпустите, чтобы вернуться к слову.</p>
+        <p>Проведите влево для перехода к предыдущему предложению, вправо — к следующему. Вверх и вниз меняют скорость на 25 слов в минуту.</p>
+        <p>На клавиатуре используйте стрелки в тех же направлениях. Shift + ← возвращает на 10 слов.</p>
+        <p>Чтобы рассмотреть таблицу или рисунок, на паузе нажмите «Оригинал PDF» или воспользуйтесь клавишей P во время чтения.</p>
       </details>
     </div>
     <div class="actions">
@@ -187,11 +190,23 @@
   </dialog>
   <dialog id="original-dialog" aria-labelledby="original-title">
     <div class="setup-head">
-      <h2 id="original-title">Оригинал</h2>
-      <form method="dialog"><button class="text-button" autofocus>Закрыть</button></form>
+      <div class="plan-page-nav">
+        <button type="button" id="original-prev" aria-label="Предыдущая страница PDF">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <h2 id="original-title" aria-live="polite" tabindex="-1">Оригинал</h2>
+        <button type="button" id="original-next" aria-label="Следующая страница PDF">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+      </div>
+      <button type="button" class="text-button" id="original-zoom" aria-label="Увеличить">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path d="M10 7v6"/></svg>
+      </button>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть оригинал" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
     </div>
     <p role="status"></p>
-    <div id="original-image" tabindex="0"></div>
+    <button type="button" class="text-button" id="original-retry" hidden>Повторить</button>
+    <div id="original-image" tabindex="0" role="region" aria-label="Оригинал PDF"></div>
   </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-title">
     <div class="setup-head">
