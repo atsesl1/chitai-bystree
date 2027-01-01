@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Навигация по книге</title>
+<link rel="stylesheet" href="../web/app.css">
+<link rel="stylesheet" href="../web/player.css">
+<link rel="stylesheet" href="../web/navigation.css">
+<section id="player"></section>
+<output></output>
+<script type="module">
+  import { createPlayer } from '../src/player.js';
+  import { createNavigation } from '../src/navigation.js';
+  import { newPlan, plannedSource } from '../src/reading-plan.js';
+  const check = (v, message) => { if (!v) throw Error(message); };
+  const get = selector => document.querySelector(selector);
+  const click = selector => get(selector).click();
+  async function until(fn) {
+    for (let n = 0; n < 180; n++) {
+      if (fn()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw Error('Ожидание истекло: ' + fn);
+  }
+  const id = crypto.randomUUID();
+  try {
+    const template = new DOMParser().parseFromString(await (await fetch('../web/index.html')).text(), 'text/html');
+    document.body.append(template.querySelector('#nav-dialog'));
+    const navigation = createNavigation(sessionStorage, () => player);
+    let position;
+    const player = createPlayer(get('#player'), { speed: 100, navigation, onPosition: next => { position = next; } });
+    const text = ['Глава 1\nОсень пришла.', 'Глава 2\nШёл снег.', 'Глава 3\nВесна пришла.'];
+    const pdf = { id, title: 'Времена года', count: text.length, getLayout: async n => ({ text: text[n - 1] }) };
+    const source = plannedSource(pdf, newPlan());
+    await navigation.load(pdf, source);
+    const initial = position;
+    click('.nav-open');
+    await until(() => document.querySelectorAll('.nav-row').length === 3);
+    click('[data-tab=search]');
+    const search = get('#nav-search');
+    search.value = 'ШЕЛ';
+    search.dispatchEvent(new Event('input'));
+    await until(() => get('.nav-snippet'));
+    click('.nav-item');
+    check(get('.nav-word[aria-current]').textContent === 'Шёл', 'Потерян результат поиска');
+    click('#nav-save');
+    click('[data-tab=marks]');
+    check(get('.nav-name').textContent.startsWith('Шёл'), 'Закладка не сохранена');
+    check(initial === position, 'Предпросмотр сдвинул место чтения');
+    click('[data-tab=toc]');
+    click('#nav-select');
+    click('.nav-row:first-child input');
+    click('.nav-row:last-child input');
+    click('#nav-read');
+    await until(() => get('.reading-focus[open]'));
+    click('.focus-pause');
+    check(position.page === 1 && position.chapters.length === 2, 'Не применился выбор глав');
+    const selection = position;
+    await navigation.load(pdf, source, selection);
+    check(position.chapters?.length === 2, 'Выбор глав потерян после открытия');
+    click('.nav-open');
+    click('[data-tab=marks]');
+    click('.nav-item');
+    click('#nav-read');
+    await until(() => get('.reading-focus[open]'));
+    click('.focus-pause');
+    check(!position.chapters && position.page === 2 && get('.word').textContent === 'Шёл',
+      'Закладка вне выбранных глав не открылась');
+    player.destroy();
+    get('output').value = 'PASS';
+  } catch (error) {
+    get('output').value = String(error);
+    throw error;
+  } finally {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('chitai:marks:v1:' + id + ':')) sessionStorage.removeItem(key);
+  }
+</script>
+</html>

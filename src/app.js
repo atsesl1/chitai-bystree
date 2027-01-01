@@ -2,6 +2,7 @@ import { readBook, saveBook, updateBook } from './library.js';
 import { cover, createRecentBooks, displayTitle } from './recent.js';
 import { openBookmark } from './bookmark.js';
 import { createPlayer } from './player.js';
+import { createNavigation } from './navigation.js';
 import { createPreferences } from './preferences.js';
 import { createPreparation } from './prepare.js';
 import { analyzeScience, scienceSummary, upgradePlan } from './science.js';
@@ -27,7 +28,9 @@ let pdf;
 let storage;
 try { storage = localStorage; } catch {}
 const preferences = createPreferences(storage);
+const navigation = createNavigation(storage, () => player);
 const player = createPlayer(reader, {
+  navigation,
   ...preferences.load(),
   onPreferences(settings) {
     if ((pdf && !activeId) || !preferences.save(activeId, settings)) {
@@ -49,8 +52,10 @@ const preparation = createPreparation(async (source, plan, restart, autoplay) =>
   const ticket = generation;
   const atStart = plan.science?.intro && position?.page === 1 && position.word === 0 && !position.offset;
   const anchor = restart || atStart || !position ? null : { ...await source.anchor(position), finished: false };
+  // A new plan changes the chapter word counts. Keep the PDF anchor only.
+  if (anchor) delete anchor.chapters;
   if (ticket !== generation || bookmark?.setPlan(plan, anchor) === false) return;
-  await player.setSource(source, anchor);
+  await navigation.load(pdf, source, anchor);
   if (ticket !== generation) return;
   focusPlayer();
   if (autoplay && !document.querySelector('dialog[open]')) player.play();
@@ -97,6 +102,7 @@ function showWelcome() {
 function clearImport() {
   generation++;
   upgrading?.abort();
+  navigation.clear();
   void player.setSource(null);
   bookmark = position = activeId = pdf = null;
   player.setPreferences(preferences.load());
@@ -208,7 +214,7 @@ async function importPdf(file, book, automatic = false, repair) {
       if (applied === true || ticket !== generation) return;
       if (applied === 'original' && bookmark) bookmark.setPlan(bookmark.plan);
     }
-    await player.setSource(reading, bookmark?.position);
+    await navigation.load(source, reading, bookmark?.position);
     if (!automatic && ticket === generation && !document.querySelector('dialog[open]')) focusPlayer();
   } catch (error) {
     if (ticket !== generation) return;
@@ -314,7 +320,11 @@ get('demo-button').addEventListener('click', () => {
   loadText('Смотрите на выделенную букву. Удерживайте экран, чтобы увидеть абзац. Отпустите, и чтение продолжится. Попробуйте провести вверх, чтобы ускориться, или вниз, чтобы замедлиться. Проведите влево, чтобы вернуться к предыдущему предложению. Одно касание ставит чтение на паузу. Коснитесь экрана ещё раз, чтобы продолжить.', 'Пример');
 });
 document.addEventListener('keydown', event => {
-  if (!document.querySelector('dialog[open]')) player.shortcut(event);
+  if (document.querySelector('dialog[open]')) return;
+  if (pdf && player.ready && (event.ctrlKey || event.metaKey) && event.code === 'KeyF') {
+    event.preventDefault();
+    player.openNav('search');
+  } else player.shortcut(event);
 });
 get('setup-open').addEventListener('click', () => {
   player.pause();

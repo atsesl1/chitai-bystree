@@ -1,6 +1,7 @@
 import { loadPdf } from './pdf-backend.js';
 import { pdfId } from './bookmark.js';
 import { marginRanges, readPdfPage } from './pdf-text.js';
+import { outlineEntries } from './chapters.js';
 
 export function openPdf(name, buffer, knownId) {
   let loadingTask;
@@ -53,6 +54,7 @@ export function openPdf(name, buffer, knownId) {
       count: pdf.numPages,
       pdf: true,
       getLayout, suggestTitle,
+      getOutline: isCurrent => outlineEntries(pdf, isCurrent),
       async renderPage(number, canvas) {
         const page = await pdf.getPage(number);
         const { width, height } = page.getViewport({ scale: 1 });

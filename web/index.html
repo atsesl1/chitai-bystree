@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./app.css">
   <link rel="stylesheet" href="./plan.css">
   <link rel="stylesheet" href="./player.css">
+  <link rel="stylesheet" href="./navigation.css">
   <script type="module" src="./src/app.js"></script>
   <title>Читай быстрее</title>
 </head>
@@ -75,6 +76,42 @@
       <button class="file-button" type="submit">Открыть текст</button>
     </form>
   </dialog>
+  <dialog id="nav-dialog" aria-labelledby="nav-title">
+    <div class="setup-head">
+      <h2 id="nav-title">По книге</h2>
+      <form method="dialog"><button class="close-button" aria-label="Закрыть навигацию"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    </div>
+    <div id="nav-tabs" role="group" aria-label="Навигация по книге">
+      <button type="button" data-tab="toc">Оглавление</button>
+      <button type="button" data-tab="search">Поиск</button>
+      <button type="button" data-tab="marks">Закладки</button>
+      <button type="button" data-tab="text">Текст</button>
+    </div>
+    <div id="nav-tools">
+      <div id="nav-toc" class="nav-line">
+        <span id="nav-here"></span>
+        <button type="button" class="text-button" id="nav-select">Выбрать главы</button>
+      </div>
+      <input id="nav-search" type="search" placeholder="Найти слово или фразу" aria-label="Поиск по всему PDF" autocomplete="off" maxlength="160" spellcheck="false">
+      <div id="nav-marks" class="nav-line">
+        <button type="button" class="text-button" id="nav-add">Добавить закладку</button>
+        <span id="nav-count"></span>
+      </div>
+      <form id="nav-text" class="nav-line">
+        <button type="button" id="nav-prev" class="icon-button" aria-label="Предыдущая страница"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+        <label>Стр. <input id="nav-page" class="page-input" type="number" min="1" required inputmode="numeric"> <span id="nav-pages"></span></label>
+        <button type="button" id="nav-next" class="icon-button" aria-label="Следующая страница"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button type="button" id="nav-pdf" class="text-button">Оригинал PDF</button>
+      </form>
+    </div>
+    <p id="nav-state" role="status"></p>
+    <div id="nav-body" tabindex="0" role="region" aria-label="Содержимое книги"></div>
+    <div id="nav-actions" class="actions">
+      <button id="nav-all" class="paste-button" type="button">Читать всю книгу</button>
+      <button id="nav-save" class="paste-button" type="button">В закладки</button>
+      <button id="nav-read" class="file-button" type="button">Читать отсюда</button>
+    </div>
+  </dialog>
   <dialog id="prefs" aria-labelledby="prefs-title">
     <div class="setup-head"><h2 id="prefs-title">Настройки чтения</h2>
       <form method="dialog"><button class="close-button" aria-label="Закрыть настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
@@ -98,6 +135,7 @@
         <p>Проведите влево для перехода к предыдущему предложению, вправо — к следующему. Вверх и вниз меняют скорость на 25 слов в минуту.</p>
         <p>На клавиатуре используйте стрелки в тех же направлениях. Shift + ← возвращает на 10 слов.</p>
         <p>Чтобы рассмотреть таблицу или рисунок, на паузе нажмите «Оригинал PDF» или воспользуйтесь клавишей P во время чтения.</p>
+        <p>На паузе нажмите «По книге» для перехода к главе или слову. Клавиша N открывает оглавление, F — поиск, B добавляет закладку.</p>
       </details>
     </div>
     <div class="actions">
@@ -121,7 +159,7 @@
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-detail">
     <h2 id="remove-title">Убрать книгу?</h2>
-    <p id="remove-detail">Будет удалена копия на этом устройстве. Исходный PDF и закладка сохранятся.</p>
+    <p id="remove-detail">Будет удалена копия на этом устройстве. Исходный PDF, место чтения и закладки сохранятся.</p>
     <form method="dialog" class="actions">
       <button class="paste-button" autofocus>Отмена</button>
       <button type="button" id="remove-confirm" class="file-button">Убрать копию</button>

@@ -7,8 +7,8 @@
   <key>CFBundleName</key><string>Читай быстрее</string>
   <key>CFBundleExecutable</key><string>Reader</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.7.0</string>
-  <key>CFBundleVersion</key><string>19</string>
+  <key>CFBundleShortVersionString</key><string>2.8.0</string>
+  <key>CFBundleVersion</key><string>20</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

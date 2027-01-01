@@ -19,7 +19,7 @@ const rhythms = {
 };
 
 export function createPlayer(root, {
-  speed = 250, rhythm, groupSize = 1, ramp = true, onPreferences, onPrepare, onPosition, onSettings, slot,
+  speed = 250, rhythm, groupSize = 1, ramp = true, onPreferences, onPrepare, onPosition, onSettings, slot, navigation,
 } = {}) {
   let source;
   let page = 1;
@@ -87,6 +87,28 @@ export function createPlayer(root, {
   const notice = element('div', 'focus-notice', '', { role: 'status' });
   context.hidden = original.hidden = true;
   readingView.append(pauseArea, context, notice, original, settings);
+  const navRow = element('div', 'book-nav');
+  const chapter = element('span', 'nav-chapter');
+  const chapterName = element('span');
+  const chapterTime = element('span');
+  chapter.append(chapterName, chapterTime);
+  function navButton(className, pin = false) {
+    const button = element('button', className, '', { type: 'button' });
+    const path = pin ? 'M6 4h12v17l-6-4-6 4z' : 'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12';
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+    if (pin) button.onclick = pinWord;
+    else {
+      button.append('По книге');
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.onclick = () => openNav('toc');
+    }
+    return button;
+  }
+  const navPin = navButton('nav-pin', true);
+  const focusPin = navButton('focus-pin', true);
+  const focusNav = navButton('focus-nav');
+  navRow.append(navButton('nav-open'), chapter, navPin);
+  if (navigation) readingView.append(focusNav, focusPin);
 
   const progress = element('progress', 'progress-bar', '', {
     value: 0, max: 1, 'aria-label': 'Прогресс чтения',
@@ -177,11 +199,12 @@ export function createPlayer(root, {
   const bookmarkContext = element('details', 'bookmark-context');
   const bookmarkExcerpt = element('p');
   const contextToggle = element('button', 'context-toggle', 'Вся фраза', { type: 'button', 'aria-expanded': 'false' });
-  bookmarkContext.append(element('summary', '', 'Место закладки'), bookmarkExcerpt, contextToggle);
+  bookmarkContext.append(element('summary', '', 'Место чтения'), bookmarkExcerpt, contextToggle);
   bookmarkContext.hidden = true;
   root.classList.add('player');
   const content = element('div', 'player-content');
   if (!slot) content.append(stage);
+  if (navigation) content.append(navRow);
   content.append(bookmarkContext, preview, progressRow, controls, toolbar, status);
   if (!slot) content.append(rhythmField);
   root.append(heading, content, readingView);
@@ -224,6 +247,41 @@ export function createPlayer(root, {
     return groupEnd(index, groupSize, words.length, starts);
   }
 
+  function here() {
+    return { page, offset: pageData?.offsets?.[index], word: index, finished };
+  }
+
+  function refreshNavigation() {
+    navRow.hidden = !navigation || !source?.pdf;
+    focusNav.hidden = focusPin.hidden = navRow.hidden || playing || settings.hidden;
+    if (navRow.hidden || playing) return;
+    navPin.disabled = focusPin.disabled = !words.length || loading;
+    const { label, time, pinned } = navigation.status(here(), speed);
+    chapterName.textContent = chapter.title = label;
+    chapterTime.textContent = time;
+    for (const button of [navPin, focusPin]) {
+      button.setAttribute('aria-pressed', String(pinned));
+      button.title = pinned ? 'Открыть закладки' : 'Добавить закладку';
+      button.setAttribute('aria-label', button.title);
+    }
+  }
+
+  function openNav(tab) {
+    if (!navigation || !source?.pdf) return;
+    pause();
+    navigation.open(tab, here());
+  }
+
+  function pinWord() {
+    if (!words.length || loading) return;
+    const title = words.slice(index, index + 9).join(' ');
+    if (navigation.status(here(), speed).pinned) return openNav('marks');
+    const message = navigation.add(here(), title);
+    if (readingView.open) notify(message);
+    else describe(message);
+    refreshNavigation();
+  }
+
   function render() {
     if (!previewTimer) showWord(words.length ? words.slice(index, endOfGroup()).join(' ') : undefined);
     const info = progressInfo();
@@ -237,6 +295,7 @@ export function createPlayer(root, {
     phrase.hidden = !index && page === (source?.firstPage ?? 1) || finished;
     back.disabled = loading || !words.length || (page === (source?.firstPage ?? 1) && index === 0);
     pagePicker.hidden = !source?.pdf;
+    if (navigation) refreshNavigation();
     bookNote.hidden = !source?.pdf;
     if (prepare) {
       science.hidden = prepare.hidden = !source?.pdf;
@@ -336,7 +395,7 @@ export function createPlayer(root, {
   function savePosition() {
     if (!source?.pdf || !words.length) return;
     const { fraction, remainingWords } = progressInfo();
-    onPosition?.({ page, word: index, finished, offset: pageData.offsets?.[index], fraction, remainingWords });
+    onPosition?.({ ...here(), fraction, remainingWords, ...(source.chapters && { chapters: source.chapters }) });
   }
 
   function stopPreview() {
@@ -664,12 +723,20 @@ export function createPlayer(root, {
     exitReading();
   });
   readingView.addEventListener('keydown', event => {
+    if (navigation && source?.pdf && !gestures.active && !originalOpen && !event.altKey && !event.shiftKey &&
+        (event.code === 'KeyF' || (!(event.ctrlKey || event.metaKey) && ['KeyB', 'KeyN'].includes(event.code)))) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.code === 'KeyB') pinWord();
+      else openNav(event.code === 'KeyF' ? 'search' : 'toc');
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || gestures.active || originalOpen) return;
     if (event.shiftKey && event.key === 'ArrowLeft') {
       event.preventDefault();
       void rewind();
     } else if (event.shiftKey) return;
-    else if (event.target !== settings && event.target !== original && (event.code === 'Space' || event.key === 'Enter')) {
+    else if ((event.target === readingView || event.target === pauseArea) && (event.code === 'Space' || event.key === 'Enter')) {
       event.preventDefault();
       if (!event.repeat) toggle();
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -707,6 +774,8 @@ export function createPlayer(root, {
 
   return {
     setSource,
+    refreshNavigation,
+    openNav,
     setPreferences,
     get speed() { return speed; },
     get ready() { return !play.disabled; },
